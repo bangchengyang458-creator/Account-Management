@@ -44,3 +44,10 @@ This release is a functional foundation, not a security-audited production syste
 - HR shared links are bearer links. Anyone holding an active link can access that HR owner's recruitment list. Share them only with the intended colleague.
 - HR users can create and edit only their own HR records through authenticated access. A shared link is additionally scoped to exactly one HR owner.
 - The account inventory supports software names as editable text fields. Brand logos and vendor-specific account verification integrations can be added in a later iteration.
+
+## Login recovery and Railway proxy settings (V1.1)
+
+- Railway's ingress proxy is configured as one trusted hop (`app.set('trust proxy', 1)`) so Express rate limiting can read the client IP without `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR`.
+- If the initial Super Admin password was changed in Railway after the account had already been seeded, changing `SEED_ADMIN_PASSWORD` alone does not update the existing database hash. For a one-time recovery, set `SEED_ADMIN_RESET=true` in the Account-Management service Variables and set `SEED_ADMIN_USERNAME` to the exact existing admin username and `SEED_ADMIN_PASSWORD` to a new unique password of at least 12 characters. Deploy once, sign in, then immediately remove `SEED_ADMIN_RESET` (or set it to `false`) and redeploy. Do not leave reset enabled in production.
+- The app header includes an English/Chinese UI toggle and dark/light theme toggle. Preferences are saved in the browser.
+- Keep the PostgreSQL service's existing `postgres-volume`; do not add a second volume to the Node.js service for PostgreSQL data.

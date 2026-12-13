@@ -11,6 +11,9 @@ const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 
 const app = express();
+// Railway runs the app behind its ingress proxy; trust one proxy hop so rate limiting
+// and client IP handling work correctly.
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be set and at least 32 characters.');
@@ -39,7 +42,12 @@ async function init() {
     if (!password || password.length < 12) throw new Error('Set SEED_ADMIN_PASSWORD (minimum 12 characters) for first deployment.');
     const hash = await bcrypt.hash(password, 12);
     await pool.query('INSERT INTO users(username,display_name,password_hash,role) VALUES($1,$2,$3,$4)', [username, 'Super Administrator', hash, 'super_admin']);
-    console.log(`Seeded super administrator: ${username}. Change the password after first login.`);
+    console.log(`Seeded super administrator: ${username}.`);
+  } else if (process.env.SEED_ADMIN_RESET === 'true') {
+    if (!password || password.length < 12) throw new Error('SEED_ADMIN_RESET=true requires SEED_ADMIN_PASSWORD (minimum 12 characters).');
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query("UPDATE users SET password_hash=$1, role='super_admin', active=TRUE, updated_at=NOW() WHERE id=$2", [hash, existing.rows[0].id]);
+    console.log(`Super administrator password reset completed for ${username}. IMPORTANT: remove SEED_ADMIN_RESET or set it to false in Railway Variables after this deployment.`);
   }
 }
 function signToken(user) { return jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '12h' }); }
