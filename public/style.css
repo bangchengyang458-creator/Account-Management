@@ -46,3 +46,27 @@ body.light-theme .modal{background:linear-gradient(145deg,#fff,#f8fafc);box-shad
 .inline-status.status-yellow{border-color:#a98531;color:#f0c75d}
 body.light-theme .multi-list{background:#fff;color:#263244;border-color:#c5a95d}
 body.light-theme .bulk-tools select,body.light-theme .inline-status{background:#fff;color:#202938;border-color:#cbd5e1}
+
+/* V1.6.1 targeted table usability repairs */
+.main{min-width:0;width:100%;max-width:none}
+#content{width:100%;max-width:none}
+.table-wrap{width:100%;max-width:100%;max-height:none;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:12px;background:rgba(10,15,23,.28)}
+.table-wrap table{width:100%;min-width:1200px;border-collapse:separate;border-spacing:0}
+.table-wrap thead th{position:sticky;top:0;z-index:5;background:#1d2737;box-shadow:0 1px 0 var(--line);white-space:nowrap}
+.table-wrap tbody td:first-child,.table-wrap thead th:first-child{position:sticky;left:0;z-index:3;background:#0b111a}
+.table-wrap thead th:first-child{z-index:7;background:#1d2737}
+.table-wrap tbody tr:hover td:first-child{background:#151e2b}
+.table-wrap td{vertical-align:middle;min-width:70px;max-width:320px;overflow-wrap:anywhere}
+.table-wrap td .multi-value{max-width:100%;white-space:normal}
+.multi-value summary{white-space:nowrap}
+.multi-list{max-width:min(360px,45vw);max-height:260px;overflow-y:auto;overflow-x:hidden;white-space:normal;scrollbar-width:thin;scrollbar-color:#a98743 #111a26}
+.multi-list div{overflow-wrap:anywhere;word-break:normal;white-space:normal}
+#bulkTools:empty{display:none}
+.bulk-tools{padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(120deg,#141e2b,#0d141e)}
+.table-wrap::-webkit-scrollbar,.multi-list::-webkit-scrollbar{width:10px;height:10px}
+.table-wrap::-webkit-scrollbar-track,.multi-list::-webkit-scrollbar-track{background:#101824;border-radius:10px}
+.table-wrap::-webkit-scrollbar-thumb,.multi-list::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#c6a65a,#806329);border:2px solid #101824;border-radius:10px}
+body.light-theme .table-wrap{background:#fff}
+body.light-theme .table-wrap thead th,body.light-theme .table-wrap thead th:first-child{background:#efe3bf;color:#654c16}
+body.light-theme .table-wrap tbody td:first-child{background:#fff}
+body.light-theme .table-wrap tbody tr:hover td:first-child{background:#f7f2e5}

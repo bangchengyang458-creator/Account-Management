@@ -68,5 +68,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 ALTER TABLE assignments ADD COLUMN IF NOT EXISTS platform_nickname VARCHAR(120) NOT NULL DEFAULT '';
 
 ALTER TABLE share_links ALTER COLUMN owner_user_id DROP NOT NULL;
+ALTER TABLE share_links ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ;
 ALTER TABLE share_links ADD COLUMN IF NOT EXISTS owner_record_id BIGINT REFERENCES records(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS share_links_owner_record_idx ON share_links(owner_record_id);

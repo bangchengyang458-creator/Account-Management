@@ -74,3 +74,15 @@ This release is a functional foundation, not a security-audited production syste
 - Improves CSV/XLS/XLSX character decoding for Chinese and Burmese content.
 - Adds English, Chinese, and Burmese interface language selection.
 - Keeps administrator password visibility while masking protected account passwords for non-admin users.
+
+
+## V1.6.1 targeted repair (2026-12-14)
+
+- Fixed the null `onchange` crash on Work Numbers and Device Lookup by rendering bulk controls in a dedicated module toolbar and guarding optional controls.
+- Corrected multi-account parsing so usernames are never split at the letter `n` or backslash; a single username is shown in full, and multiple usernames are shown as separate complete entries with a count.
+- Added sticky table headers and a frozen first column for wide record lists, plus consistent branded scrollbars and full-width table containers.
+- Changed record listing order to insertion order (`created_at ASC`) so CSV/XLSX imports retain top-to-bottom row order and newly created records append at the bottom.
+- Added share-link login disable/restore/delete controls. Existing share URLs can be temporarily disabled and restored; deletion permanently removes the share record. The `disabled_at` column is added idempotently by the existing startup migration.
+- Kept existing PostgreSQL records and existing deployment environment variables; no destructive database reset is performed.
+
+Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A live Railway/PostgreSQL integration test was not possible in this environment.
