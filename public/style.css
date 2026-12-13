@@ -18,3 +18,12 @@ body.light-theme .login-wrap{background:radial-gradient(ellipse at 50% 15%,#f4e9
 /* Dense dashboard metrics and wide record tables */
 .stats-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.table-wrap table{min-width:1100px}.table-wrap td{white-space:normal;max-width:260px;overflow-wrap:anywhere}
 @media(max-width:1200px){.stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:700px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Consistent centered branded dialogs for all confirmations and import settings */
+.modal-backdrop{backdrop-filter:blur(5px);background:rgba(3,6,11,.78)}
+.modal{background:linear-gradient(145deg,#151e2b,#0e141e);border:1px solid rgba(216,180,93,.58);box-shadow:0 28px 100px rgba(0,0,0,.72),inset 0 1px rgba(255,255,255,.035)}
+.modal-kicker{font-size:9px;letter-spacing:2px;font-weight:800;color:var(--gold);margin-bottom:8px}
+.confirm-modal,.import-modal{width:min(480px,100%);padding:26px}
+.confirm-modal .muted-note,.import-modal .muted-note{font-size:12px;margin:0 0 18px}
+.confirm-modal h3,.import-modal h3{font-size:18px;margin-bottom:12px}
+body.light-theme .modal-backdrop{background:rgba(15,23,42,.42)}
+body.light-theme .modal{background:linear-gradient(145deg,#fff,#f8fafc);box-shadow:0 24px 80px rgba(15,23,42,.2)}

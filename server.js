@@ -9,6 +9,7 @@ const jwt = require('jsonwebtoken');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
+const XLSX = require('xlsx');
 
 const app = express();
 // Railway runs the app behind its ingress proxy; trust one proxy hop so rate limiting
@@ -87,6 +88,22 @@ app.patch('/api/users/:id', auth, requireAdmin, async (req,res)=>{ const {active
 
 // Standard module access. HR users can only access their own HR records; other roles are permission-gated.
 function canAccessModule(user,module,write=false){ if(user.role==='super_admin'||user.role==='admin') return true; if(module==='hr') return user.role==='hr'; if(write) return user.role==='editor'; return ['editor','viewer'].includes(user.role); }
+
+// Parse CSV/XLS/XLSX uploads in memory. No files are persisted on Railway.
+app.post('/api/import/parse/:module', auth, express.raw({type:'application/octet-stream',limit:'15mb'}), async (req,res)=>{
+  const m=req.params.module;
+  if(!MODULES.includes(m)) return res.status(404).json({error:'Unknown module.'});
+  if(!canAccessModule(req.user,m,true)) return res.status(403).json({error:'No import permission.'});
+  if(!Buffer.isBuffer(req.body)||!req.body.length) return res.status(400).json({error:'Please select a non-empty CSV or Excel file.'});
+  try {
+    const book=XLSX.read(req.body,{type:'buffer',cellDates:false,raw:false});
+    const sheet=book.Sheets[book.SheetNames[0]];
+    if(!sheet) return res.status(400).json({error:'The selected workbook has no worksheet.'});
+    const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false,blankrows:false});
+    if(!rows||rows.length<2) return res.status(400).json({error:'The file must contain a header row and at least one data row.'});
+    res.json({rows});
+  } catch(e) { res.status(400).json({error:'Unable to read this file. Please use a valid CSV, XLS or XLSX workbook.'}); }
+});
 app.get('/api/records/:module', auth, async (req,res)=>{ const m=req.params.module;if(!MODULES.includes(m))return res.status(404).json({error:'Unknown module.'});if(!canAccessModule(req.user,m,false))return res.status(403).json({error:'No access.'}); let sql='SELECT r.*,u.display_name AS owner_name FROM records r LEFT JOIN users u ON u.id=r.owner_user_id WHERE r.module=$1';const args=[m]; if(m==='hr' && req.user.role==='hr'){sql+=' AND r.owner_user_id=$2';args.push(req.user.id);} sql+=' ORDER BY r.updated_at DESC';const r=await pool.query(sql,args);res.json({records:r.rows.map(x=>publicRecord(x,'hr'))}); });
 app.post('/api/records/:module', auth, async (req,res)=>{const m=req.params.module;if(!MODULES.includes(m))return res.status(404).json({error:'Unknown module.'});if(!canAccessModule(req.user,m,true))return res.status(403).json({error:'No edit permission.'});const data=req.body?.data||{};const owner=m==='hr'&&req.user.role==='hr'?req.user.id:(req.body?.owner_user_id||null);if(m==='hr'&&req.user.role==='hr'&&req.body?.owner_user_id&&Number(req.body.owner_user_id)!==Number(req.user.id))return res.status(403).json({error:'HR can only create records under their own profile.'});const title=String(req.body?.title||data.nickname||data.name||data.username||'Untitled').slice(0,240);const r=await pool.query('INSERT INTO records(module,owner_user_id,title,data,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$5) RETURNING *',[m,owner,title,protectData(data),req.user.id]);await audit(req.user.id,'record_created',m,r.rows[0].id);res.status(201).json({record:publicRecord(r.rows[0],req.user?.role||'hr')});});
 app.patch('/api/records/:module/:id', auth, async (req,res)=>{const m=req.params.module;if(!MODULES.includes(m)||!canAccessModule(req.user,m,true))return res.status(403).json({error:'No edit permission.'});const existing=await pool.query('SELECT * FROM records WHERE id=$1 AND module=$2',[req.params.id,m]);if(!existing.rowCount)return res.status(404).json({error:'Record not found.'});if(m==='hr'&&req.user.role==='hr'&&Number(existing.rows[0].owner_user_id)!==Number(req.user.id))return res.status(404).json({error:'Record not found.'});const data=req.body?.data;if(!data||typeof data!=='object')return res.status(400).json({error:'Record data is required.'});const title=String(req.body?.title||data.nickname||data.name||existing.rows[0].title).slice(0,240);const merged={...(existing.rows[0].data||{}),...data}; for(const [k,v] of Object.entries(merged)){if(SECRET_KEYS.test(k)&&(!v||String(v).includes('protected'))) merged[k]=(existing.rows[0].data||{})[k]||'';} const r=await pool.query('UPDATE records SET title=$1,data=$2,updated_by=$3,updated_at=NOW() WHERE id=$4 RETURNING *',[title,protectData(merged),req.user.id,req.params.id]);await audit(req.user.id,'record_updated',m,Number(req.params.id));res.json({record:publicRecord(r.rows[0],req.user?.role||'hr')});});
