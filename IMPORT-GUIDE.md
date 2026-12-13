@@ -5,7 +5,7 @@
 - Extra columns such as `PKID`, `ID`, `created_at`, and `updated_at` are ignored as metadata (a numeric `PKID` matching an existing record updates that record; otherwise the row is added as a new record).
 - Unrecognized columns are ignored. At least one supported field must match the selected module.
 - Empty rows are skipped. There is no preview/review step. The app reports added, updated, and skipped row totals when import completes.
-- For HR imports by an administrator, choose the owning HR employee in the branded in-app dialog. HR users importing their own records are assigned automatically.
+- Super Admin and Admin can import HR recruitment rows directly without creating HR login users first. Imported rows are stored as HR records visible to administrators. HR users importing their own records are assigned automatically. If a row has an Employee ID matching an existing HR record, that record is updated; otherwise it is added. The spreadsheet Name/title column populates the HR Name field.
 - Files are parsed in memory by the server and are not stored on Railway's filesystem. Maximum upload size is 15 MB.
 - Confirmation dialogs (delete/revoke) use the branded centered modal, not browser-native `confirm()` or `prompt()` dialogs.
 
