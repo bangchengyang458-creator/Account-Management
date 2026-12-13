@@ -99,3 +99,11 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A 
 - New PostgreSQL columns are added with `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`; existing records and passwords are retained.
 
 2FA enrollment is available from **My Account Security**. The QR code is generated locally in the browser using the QRCode.js CDN bundle; if the CDN is unavailable, users can enter the displayed setup key manually in their authenticator app.
+
+
+## Version 1.6.3 update
+- Finding people metric counts distinct employee IDs (falls back to record ID); Finding effective remains the sum of effective values.
+- HR and Chatting table text, padding, and row height are increased for desktop readability.
+- Record modules now support select-all-on-page, bulk edit (JSON field patch), bulk comment, and admin-only bulk delete; existing bulk status tools remain.
+- Platform nicknames are normalized case-insensitively; `xwalle`, `xwallet`, and `XWALLET` are treated as `XWALLET`.
+- TOTP QR images are generated server-side with the `qrcode` dependency, avoiding a browser CDN dependency. Employees without 2FA show a Set up 2FA action with binding instructions.

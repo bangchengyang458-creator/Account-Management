@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "private": true,
-  "description": "Private HR and account resource management system with TOTP 2FA and desktop table layout fixes",
+  "description": "Private HR and account resource management with desktop bulk actions and server-generated TOTP QR codes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -20,6 +20,7 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.13.1",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "qrcode": "^1.5.4"
   }
 }
