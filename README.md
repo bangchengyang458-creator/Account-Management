@@ -51,3 +51,13 @@ This release is a functional foundation, not a security-audited production syste
 - If the initial Super Admin password was changed in Railway after the account had already been seeded, changing `SEED_ADMIN_PASSWORD` alone does not update the existing database hash. For a one-time recovery, set `SEED_ADMIN_RESET=true` in the Account-Management service Variables and set `SEED_ADMIN_USERNAME` to the exact existing admin username and `SEED_ADMIN_PASSWORD` to a new unique password of at least 12 characters. Deploy once, sign in, then immediately remove `SEED_ADMIN_RESET` (or set it to `false`) and redeploy. Do not leave reset enabled in production.
 - The app header includes an English/Chinese UI toggle and dark/light theme toggle. Preferences are saved in the browser.
 - Keep the PostgreSQL service's existing `postgres-volume`; do not add a second volume to the Node.js service for PostgreSQL data.
+
+
+## V1.3 UI and reporting update
+- HR list now displays the requested full column set: name/nickname, join date, position, employee ID, Gmail/Outlook, software, software usernames, account password, and HR email.
+- Privileged administrators can view decrypted account passwords; non-admin users receive masked values.
+- All record modules display each configured field as a table column, retaining edit/comment/delete actions.
+- Dashboard includes Finding headcount and effective total, combined account record totals, normal/abnormal, in-use and unused totals (based on saved status fields).
+- Account Assignment supports a platform nickname on records and assignments, platform-specific filtering, and an all-platform view.
+- Language switching no longer forces a page reload; the current authenticated session is retained.
+- Added an idempotent migration for assignments.platform_nickname.

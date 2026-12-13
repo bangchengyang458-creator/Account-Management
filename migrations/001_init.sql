@@ -64,3 +64,5 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   details JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE assignments ADD COLUMN IF NOT EXISTS platform_nickname VARCHAR(120) NOT NULL DEFAULT '';

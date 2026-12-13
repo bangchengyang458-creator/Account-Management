@@ -14,3 +14,7 @@ body.light-theme .table-wrap{border-color:var(--line)}body.light-theme th{backgr
 body.light-theme .modal{background:#fff;color:#202938;border-color:#d8c48d}body.light-theme .btn{background:#f7f8fa;color:#273244;border-color:#d0d7e2}body.light-theme .btn.primary{background:linear-gradient(120deg,#b18a39,#e1c477);color:#17130a}body.light-theme .software{background:#edf1f5;color:#344054}
 body.light-theme .login-wrap{background:radial-gradient(ellipse at 50% 15%,#f4e9c9 0,transparent 42%),#f2f4f7}body.light-theme .login-card{background:#fff;color:#202938;border-color:#d8c48d}body.light-theme .login-card .muted{color:#657286}body.light-theme .login-card small{color:#657286}
 .utility-btn{min-width:42px;padding:8px 11px}
+
+/* Dense dashboard metrics and wide record tables */
+.stats-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.table-wrap table{min-width:1100px}.table-wrap td{white-space:normal;max-width:260px;overflow-wrap:anywhere}
+@media(max-width:1200px){.stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:700px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
