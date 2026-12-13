@@ -1,0 +1,66 @@
+CREATE TABLE IF NOT EXISTS users (
+  id BIGSERIAL PRIMARY KEY,
+  username VARCHAR(80) NOT NULL UNIQUE,
+  display_name VARCHAR(120) NOT NULL,
+  password_hash TEXT NOT NULL,
+  role VARCHAR(20) NOT NULL CHECK (role IN ('super_admin','admin','editor','viewer','hr')),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS records (
+  id BIGSERIAL PRIMARY KEY,
+  module VARCHAR(40) NOT NULL CHECK (module IN ('hr','finding','chatting','resources','work_numbers','country','holidays','devices')),
+  owner_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  title VARCHAR(240) NOT NULL DEFAULT '',
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  updated_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS records_module_idx ON records(module);
+CREATE INDEX IF NOT EXISTS records_owner_idx ON records(owner_user_id);
+CREATE INDEX IF NOT EXISTS records_data_gin_idx ON records USING GIN(data);
+CREATE TABLE IF NOT EXISTS share_links (
+  id BIGSERIAL PRIMARY KEY,
+  owner_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  label VARCHAR(120) NOT NULL DEFAULT 'HR share',
+  can_view BOOLEAN NOT NULL DEFAULT TRUE,
+  can_edit BOOLEAN NOT NULL DEFAULT TRUE,
+  expires_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS comments (
+  id BIGSERIAL PRIMARY KEY,
+  module VARCHAR(40) NOT NULL,
+  record_id BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS assignments (
+  id BIGSERIAL PRIMARY KEY,
+  record_id BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+  assigned_to VARCHAR(160) NOT NULL,
+  team VARCHAR(80) NOT NULL DEFAULT '',
+  device VARCHAR(120) NOT NULL DEFAULT '',
+  status VARCHAR(30) NOT NULL DEFAULT 'in_use',
+  notes TEXT NOT NULL DEFAULT '',
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(record_id)
+);
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  action VARCHAR(80) NOT NULL,
+  module VARCHAR(40),
+  record_id BIGINT,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

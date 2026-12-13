@@ -1,0 +1,46 @@
+# HR & Account Management System
+
+A fresh Node.js + Express + PostgreSQL web application designed for Railway deployment.
+
+## Included in this starter release
+
+- Super Admin login and user management (HR, Admin, Editor, Viewer)
+- HR, Finding, Chatting, Resources, Work Numbers, Device Lookup, Country and US Holidays modules
+- PostgreSQL persistence and automatic schema initialization
+- HR-specific share links: Super Admin creates, expires and revokes links; each link is scoped to one HR owner and cannot access other HR records
+- Global Search, Dashboard Statistics, Account Assignment, Comments and Audit Logs
+- Responsive black-and-gold admin UI
+- Railway health check and restart configuration
+
+## Railway deployment
+
+1. Create a new Railway project.
+2. Add a PostgreSQL service.
+3. Add a Node.js service from this repository or upload the project to a Git repository connected to Railway.
+4. Ensure the Node service has `DATABASE_URL` referencing the Railway PostgreSQL service. Railway commonly provides this when the database is attached.
+5. Set `JWT_SECRET` to a unique random value of at least 32 characters.
+6. Set `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD`. The initial password must be at least 12 characters.
+7. Set `APP_BASE_URL` to the Railway-generated public URL, e.g. `https://your-service.up.railway.app`.
+8. Deploy. Railway uses `npm start`; the app initializes its tables automatically.
+9. Open the Railway-generated domain and sign in with the seed admin credentials. Change the seed password after first login by updating the admin user through a secure password-management workflow before production use.
+
+Do not commit `.env` or production secrets to source control. Use Railway Variables.
+
+## Important production hardening before storing real account credentials
+
+This release is a functional foundation, not a security-audited production system. Before importing real credentials, add field-level encryption for account passwords and verification codes, MFA, password reset, session revocation, stricter role/module permissions, CSV import validation, backups and restore testing, and an external security review. Do not store real third-party account passwords in ordinary notes or shared HR fields. HR share links intentionally omit the password field.
+
+## Data model
+
+- `users`: application users and roles
+- `records`: module records stored as JSONB with owner and audit metadata
+- `share_links`: hashed HR share tokens, expiration and revocation
+- `assignments`: one current assignment per account record
+- `comments`: record discussion
+- `audit_logs`: key activity history
+
+## Notes
+
+- HR shared links are bearer links. Anyone holding an active link can access that HR owner's recruitment list. Share them only with the intended colleague.
+- HR users can create and edit only their own HR records through authenticated access. A shared link is additionally scoped to exactly one HR owner.
+- The account inventory supports software names as editable text fields. Brand logos and vendor-specific account verification integrations can be added in a later iteration.
