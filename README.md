@@ -86,3 +86,16 @@ This release is a functional foundation, not a security-audited production syste
 - Kept existing PostgreSQL records and existing deployment environment variables; no destructive database reset is performed.
 
 Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A live Railway/PostgreSQL integration test was not possible in this environment.
+
+
+## V1.6.2 security and desktop layout update
+
+- Desktop tables now fit the available viewport, without a sticky first column protruding over the sidebar. Table headers remain frozen while scrolling vertically.
+- Multi-account lists open in a viewport-level popover so TG phone and username lists are not clipped by table containers.
+- Work Numbers bulk-selection controls stay in a horizontal row on desktop.
+- Added authenticator-based TOTP 2FA enrollment, QR setup, verification, and mandatory 6-digit codes on subsequent logins once enabled.
+- Added self-service password changes for all signed-in users and administrator password resets for other users (Super Admin only).
+- User Management shows each user's 2FA binding status; Super Admin can reset or delete a user's binding.
+- New PostgreSQL columns are added with `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`; existing records and passwords are retained.
+
+2FA enrollment is available from **My Account Security**. The QR code is generated locally in the browser using the QRCode.js CDN bundle; if the CDN is unavailable, users can enter the displayed setup key manually in their authenticator app.

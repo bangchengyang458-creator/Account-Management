@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.6.0",
+  "version": "1.6.2",
   "private": true,
-  "description": "Private HR and account resource management system for Railway",
+  "description": "Private HR and account resource management system with TOTP 2FA and desktop table layout fixes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

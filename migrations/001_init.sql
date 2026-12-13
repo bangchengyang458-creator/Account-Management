@@ -71,3 +71,7 @@ ALTER TABLE share_links ALTER COLUMN owner_user_id DROP NOT NULL;
 ALTER TABLE share_links ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMPTZ;
 ALTER TABLE share_links ADD COLUMN IF NOT EXISTS owner_record_id BIGINT REFERENCES records(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS share_links_owner_record_idx ON share_links(owner_record_id);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
