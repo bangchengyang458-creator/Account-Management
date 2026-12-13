@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "private": true,
-  "description": "Private HR and account resource management with repaired dashboard aggregation and platform API normalization",
+  "description": "Private HR and account resource management with platform filtering, improved bulk editing, and employee 2FA enrollment fixes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

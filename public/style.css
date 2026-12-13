@@ -102,3 +102,21 @@ html,body{max-width:100%;overflow-x:hidden}
 /* V1.6.3: clearer HR/Chatting tables and horizontal bulk controls */
 .bulk-tools{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;overflow-x:auto;padding:10px 12px;margin:0 0 12px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(120deg,#111a26,#0e151f);white-space:nowrap}.bulk-tools label.bulk-select-label{display:flex;align-items:center;gap:8px;margin:0;min-width:max-content}.bulk-tools label input[type=checkbox]{width:16px;height:16px}.bulk-tools select{width:auto;min-width:170px}.bulk-tools .btn{flex:0 0 auto}#content[data-module="hr"] .table-wrap table,#content[data-module="chatting"] .table-wrap table{font-size:12px}#content[data-module="hr"] .table-wrap th,#content[data-module="hr"] .table-wrap td,#content[data-module="chatting"] .table-wrap th,#content[data-module="chatting"] .table-wrap td{padding:14px 15px}#content[data-module="hr"] .table-wrap td,#content[data-module="chatting"] .table-wrap td{line-height:1.45}#content[data-module="hr"] .table-wrap .btn,#content[data-module="chatting"] .table-wrap .btn{font-size:11px;padding:7px 10px}#content[data-module="hr"] .table-wrap .badge,#content[data-module="chatting"] .table-wrap .badge,#content[data-module="hr"] .table-wrap .software,#content[data-module="chatting"] .table-wrap .software{font-size:11px}.qr-wrap{min-height:250px;display:grid;place-items:center;background:#fff;border-radius:10px;padding:10px;margin:14px 0}.qr-wrap canvas{max-width:100%;height:auto}
 @media(max-width:1100px){.bulk-tools{flex-wrap:wrap;white-space:normal}.bulk-tools select{min-width:145px}}
+
+/* Targeted V1.6.5 fixes: platform selector, bulk editor, status and metric colors */
+.top-platform-wrap{display:block;margin:0;min-width:150px}
+.top-platform-wrap select{min-width:150px;padding:8px 28px 8px 10px;font-size:11px;border-color:var(--gold);background:#111a26;color:var(--text)}
+.top-platform-wrap.hidden{display:none}
+.number-green{color:#36d98a!important;font-weight:800}
+.number-red{color:#ff626f!important;font-weight:800}
+.status-select.status-green,.inline-status.status-green{border-color:#27865b!important;color:#67dfa0!important;background:#10251e!important;font-weight:800}
+.status-select.status-red,.inline-status.status-red{border-color:#a83f4a!important;color:#ff7b83!important;background:#2a151b!important;font-weight:800}
+.status-select.status-yellow,.inline-status.status-yellow{border-color:#a77a22!important;color:#f2c65e!important;background:#2a2110!important;font-weight:800}
+.bulk-edit-modal{width:min(900px,100%)}
+.bulk-edit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;max-height:62vh;overflow:auto;padding:2px 4px 8px 0}
+.bulk-edit-field{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:start;gap:8px;padding:9px;border:1px solid var(--line);border-radius:9px;background:#ffffff05}
+.bulk-edit-field .bulk-apply{display:flex;align-items:center;gap:6px;margin:7px 0 0;white-space:nowrap}
+.bulk-edit-field .bulk-apply input{width:auto}
+.bulk-edit-field .bulk-field-control{margin:0;min-width:0}
+.bulk-edit-field .bulk-field-control input,.bulk-edit-field .bulk-field-control select,.bulk-edit-field .bulk-field-control textarea{min-width:0}
+@media(max-width:700px){.top-platform-wrap{min-width:112px}.top-platform-wrap select{min-width:112px;max-width:130px}.bulk-edit-grid{grid-template-columns:1fr}.bulk-edit-field{grid-template-columns:68px minmax(0,1fr)}}

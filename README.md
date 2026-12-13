@@ -114,3 +114,13 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A 
 - Added the missing server-side platform nickname normalizer used by record read, create, update, and assignment routes. This prevents API 500 errors when records contain a platform nickname.
 - Finding effective total now uses the distinct Finding employee count (the same deduplicated employee basis as Finding people) instead of summing each record's `effective` field. HR effective totals remain unchanged.
 - No database migration or record deletion is included.
+
+
+## Version 1.6.5 targeted UI and security fixes
+- HR, Finding, and Chatting pages now show a top-right platform nickname selector; selecting a platform filters the current module's records. Canonical platform names are used for the selector.
+- Chinese translation coverage is expanded for HR, Finding, Chatting, table fields, status controls, and bulk actions; dynamically rendered content is translated after page updates.
+- HR recruitment/effective values and Finding effective/bonus values display green; cancel counts display red.
+- Normal/in-use status controls render green immediately; abnormal status renders red; available/unused renders yellow, including in edit and bulk-edit forms.
+- Bulk edit now presents the same field types and choices as the standard record editor, including HR owner reassignment for admin users. Each field has an Apply checkbox so unchecked fields remain unchanged.
+- Super Admin can initialize employee 2FA from User Management. After confirmation, a dedicated QR code and manual key are displayed; the employee's current 6-digit code must be entered to complete binding. Setup secrets remain encrypted in PostgreSQL while pending.
+- No schema migration, existing account deletion, or unrelated business workflow change is included.
