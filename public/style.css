@@ -120,3 +120,24 @@ html,body{max-width:100%;overflow-x:hidden}
 .bulk-edit-field .bulk-field-control{margin:0;min-width:0}
 .bulk-edit-field .bulk-field-control input,.bulk-edit-field .bulk-field-control select,.bulk-edit-field .bulk-field-control textarea{min-width:0}
 @media(max-width:700px){.top-platform-wrap{min-width:112px}.top-platform-wrap select{min-width:112px;max-width:130px}.bulk-edit-grid{grid-template-columns:1fr}.bulk-edit-field{grid-template-columns:68px minmax(0,1fr)}}
+
+
+/* V1.6.6 targeted fixes: semantic status menu colors and unified dark-gold scrollbars */
+.inline-status option.option-green,.status-select option.option-green{background:#123c2c!important;color:#70e2a9!important}
+.inline-status option.option-red,.status-select option.option-red{background:#421c24!important;color:#ff858d!important}
+.inline-status option.option-yellow,.status-select option.option-yellow{background:#403012!important;color:#f4cf69!important}
+.inline-status option[value=normal],.status-select option[value=normal]{background:#123c2c;color:#70e2a9}
+.inline-status option[value=abnormal],.status-select option[value=abnormal],.inline-status option[value=disabled],.status-select option[value=disabled],.inline-status option[value=stolen],.status-select option[value=stolen]{background:#421c24;color:#ff858d}
+.inline-status option[value=in_use],.status-select option[value=in_use]{background:#123c2c;color:#70e2a9}
+.inline-status option[value=available],.status-select option[value=available]{background:#403012;color:#f4cf69}
+html{scrollbar-color:#9b7a37 #0d141e;scrollbar-width:thin}
+*{scrollbar-width:thin;scrollbar-color:#9b7a37 #0d141e}
+*::-webkit-scrollbar{width:11px;height:11px}
+*::-webkit-scrollbar-track{background:linear-gradient(180deg,#111a26,#0b111a);border:1px solid #263142;border-radius:10px}
+*::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#c9aa60,#80622d);border:2px solid #111a26;border-radius:10px;min-height:28px}
+*::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#e0c477,#a17b36)}
+*::-webkit-scrollbar-corner{background:#0d141e}
+body.light-theme{scrollbar-color:#b99a54 #e8edf3}
+body.light-theme *{scrollbar-color:#b99a54 #e8edf3}
+body.light-theme *::-webkit-scrollbar-track{background:#e8edf3;border-color:#cbd5e1}
+body.light-theme *::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#d8bd78,#a98743);border-color:#e8edf3}

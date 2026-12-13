@@ -75,3 +75,12 @@ CREATE INDEX IF NOT EXISTS share_links_owner_record_idx ON share_links(owner_rec
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+
+-- V1.6.6: indexes for frequently opened administration lists.
+CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS assignments_created_at_idx ON assignments(created_at DESC);
+CREATE INDEX IF NOT EXISTS share_links_created_at_idx ON share_links(created_at DESC);
+CREATE INDEX IF NOT EXISTS users_created_at_idx ON users(created_at DESC);
+CREATE INDEX IF NOT EXISTS records_module_created_idx ON records(module,created_at,id);
+CREATE INDEX IF NOT EXISTS records_module_owner_created_idx ON records(module,owner_user_id,created_at,id);
