@@ -107,3 +107,10 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A 
 - Record modules now support select-all-on-page, bulk edit (JSON field patch), bulk comment, and admin-only bulk delete; existing bulk status tools remain.
 - Platform nicknames are normalized case-insensitively; `xwalle`, `xwallet`, and `XWALLET` are treated as `XWALLET`.
 - TOTP QR images are generated server-side with the `qrcode` dependency, avoiding a browser CDN dependency. Employees without 2FA show a Set up 2FA action with binding instructions.
+
+
+## Version 1.6.4 dashboard and API repair
+
+- Added the missing server-side platform nickname normalizer used by record read, create, update, and assignment routes. This prevents API 500 errors when records contain a platform nickname.
+- Finding effective total now uses the distinct Finding employee count (the same deduplicated employee basis as Finding people) instead of summing each record's `effective` field. HR effective totals remain unchanged.
+- No database migration or record deletion is included.

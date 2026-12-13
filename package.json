@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "private": true,
-  "description": "Private HR and account resource management with desktop bulk actions and server-generated TOTP QR codes",
+  "description": "Private HR and account resource management with repaired dashboard aggregation and platform API normalization",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
