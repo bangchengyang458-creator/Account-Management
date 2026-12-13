@@ -124,3 +124,15 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A 
 - Bulk edit now presents the same field types and choices as the standard record editor, including HR owner reassignment for admin users. Each field has an Apply checkbox so unchecked fields remain unchanged.
 - Super Admin can initialize employee 2FA from User Management. After confirmation, a dedicated QR code and manual key are displayed; the employee's current 6-digit code must be entered to complete binding. Setup secrets remain encrypted in PostgreSQL while pending.
 - No schema migration, existing account deletion, or unrelated business workflow change is included.
+
+
+## V1.6.7 targeted management improvements
+
+- CSV/XLS/XLSX imports now show a live progress indicator immediately to the left of the Import CSV control, including parsing, processed row count, added/updated counts, completion, and failure state.
+- All existing paginated management lists use numbered page controls and a direct page-jump input, while retaining the existing 20-record page size.
+- Resources now supports platform nickname and resource-type filtering (All, TG phone, TG username, WhatsApp phone). TG phone, TG username, and WhatsApp phone values have individual checkboxes and copy buttons, plus a copy-selected action. Account/usage status columns were removed from Resources only.
+- Work Numbers now uses the shorter Category label, labels the phone field TG phone, adds a WS number field, and supports platform and field-type filtering. Existing status and usage controls remain available.
+- Country Database and US Holidays row-selection checkboxes are smaller to reduce table-column width.
+- No destructive schema migration or PostgreSQL data reset is introduced; the new WhatsApp phone field is stored in the existing JSONB record data.
+
+Validation: Node.js syntax checks passed for `public/app.js` and `server.js`; ZIP integrity was checked. Live Railway behavior and database-backed import throughput must be confirmed after deployment.

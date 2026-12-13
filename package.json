@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "private": true,
-  "description": "Private HR and account resource management with status color, mobile device label, faster admin lists, and unified scrollbar fixes",
+  "description": "Private HR and account resource management with CSV import progress, numbered pagination, resource filtering and copy controls",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
