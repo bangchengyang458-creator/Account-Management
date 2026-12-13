@@ -61,3 +61,16 @@ This release is a functional foundation, not a security-audited production syste
 - Account Assignment supports a platform nickname on records and assignments, platform-specific filtering, and an all-platform view.
 - Language switching no longer forces a page reload; the current authenticated session is retained.
 - Added an idempotent migration for assignments.platform_nickname.
+
+
+## V1.6 targeted fixes
+
+- Preserves imported HR join dates when reopening edit forms.
+- Adds recruitment, effective, and cancel counters to HR records.
+- Adds multi-account dropdowns with visible account counts in HR, Finding, and Chatting lists.
+- Adds direct and bulk status selectors to Resources, Work Numbers, and Device Lookup.
+- Adds 20-row pagination to module lists, assignments, HR shares, user management, audit logs, and global search.
+- Allows HR share links to target an imported HR profile record without requiring an HR login user.
+- Improves CSV/XLS/XLSX character decoding for Chinese and Burmese content.
+- Adds English, Chinese, and Burmese interface language selection.
+- Keeps administrator password visibility while masking protected account passwords for non-admin users.

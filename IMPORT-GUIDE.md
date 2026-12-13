@@ -10,3 +10,13 @@
 - Confirmation dialogs (delete/revoke) use the branded centered modal, not browser-native `confirm()` or `prompt()` dialogs.
 
 Railway will install the added `xlsx` dependency during the next deployment from `package.json`. Keep the existing PostgreSQL service, volume, and environment variables.
+
+
+## V1.6 import and data handling notes
+
+- CSV, legacy XLS, and XLSX files are accepted by the import endpoint.
+- CSV decoding checks UTF-8 first and falls back to GB18030 for common Chinese Windows CSV exports.
+- Date fields are normalized to `YYYY-MM-DD` before saving and converted back to valid date-input values when editing.
+- HR imports can be shared directly by selecting the imported HR profile record; an HR system login is not required for that profile-specific link.
+- List pages show 20 records per page. Resources, Work Numbers, and Device Lookup support direct status changes and bulk changes for the current page.
+- Chinese, English, and Burmese language selections are available in the interface. Text that is not included in the translation dictionary remains in its source language.

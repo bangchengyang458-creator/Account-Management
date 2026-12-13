@@ -1,6 +1,6 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.0.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Private HR and account resource management system for Railway",
   "main": "server.js",

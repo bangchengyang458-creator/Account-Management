@@ -27,3 +27,22 @@ body.light-theme .login-wrap{background:radial-gradient(ellipse at 50% 15%,#f4e9
 .confirm-modal h3,.import-modal h3{font-size:18px;margin-bottom:12px}
 body.light-theme .modal-backdrop{background:rgba(15,23,42,.42)}
 body.light-theme .modal{background:linear-gradient(145deg,#fff,#f8fafc);box-shadow:0 24px 80px rgba(15,23,42,.2)}
+
+/* Multi-account dropdowns, direct status controls and record pagination */
+.multi-value{position:relative;min-width:92px}
+.multi-value summary{cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--gold2);font-size:11px;white-space:nowrap}
+.count-pill{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;border-radius:99px;background:#24344a;color:#f2d68c;font-weight:800}
+.multi-list{position:absolute;z-index:12;top:22px;left:0;min-width:190px;max-width:300px;max-height:220px;overflow:auto;padding:8px 10px;background:#101824;border:1px solid var(--gold);border-radius:8px;box-shadow:0 12px 32px #0009}
+.multi-list div{padding:5px 2px;border-bottom:1px solid #ffffff12;overflow-wrap:anywhere}
+.pagination{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 2px;color:var(--muted);font-size:11px}
+.pagination-note{padding:10px 2px;text-align:right;color:var(--muted);font-size:11px}
+.bulk-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0;color:var(--muted);font-size:11px}
+.bulk-tools label{display:flex;align-items:center;gap:6px;margin:0}
+.bulk-tools select,.inline-status{min-width:105px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:#0c131d;color:var(--text);font-size:11px}
+.inline-status{min-width:90px}
+.inline-status.status{font-weight:700}
+.inline-status.status-green{border-color:#27865b;color:#67dfa0}
+.inline-status.status-red{border-color:#a83f4a;color:#ff7b83}
+.inline-status.status-yellow{border-color:#a98531;color:#f0c75d}
+body.light-theme .multi-list{background:#fff;color:#263244;border-color:#c5a95d}
+body.light-theme .bulk-tools select,body.light-theme .inline-status{background:#fff;color:#202938;border-color:#cbd5e1}
