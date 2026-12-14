@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.6.7",
+  "version": "1.7.0",
   "private": true,
-  "description": "Private HR and account resource management with CSV import progress, numbered pagination, resource filtering and copy controls",
+  "description": "Workforce account center with dynamic teams, team dashboards, account fields and share/login link improvements",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

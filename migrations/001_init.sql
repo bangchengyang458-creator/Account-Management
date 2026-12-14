@@ -84,3 +84,15 @@ CREATE INDEX IF NOT EXISTS share_links_created_at_idx ON share_links(created_at 
 CREATE INDEX IF NOT EXISTS users_created_at_idx ON users(created_at DESC);
 CREATE INDEX IF NOT EXISTS records_module_created_idx ON records(module,created_at,id);
 CREATE INDEX IF NOT EXISTS records_module_owner_created_idx ON records(module,owner_user_id,created_at,id);
+
+-- V1.7: administrator-created teams use the same account-record workflow as Chatting.
+CREATE TABLE IF NOT EXISTS custom_teams (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(80) NOT NULL UNIQUE,
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE records DROP CONSTRAINT IF EXISTS records_module_check;
+CREATE INDEX IF NOT EXISTS custom_teams_created_idx ON custom_teams(created_at,id);
+
+ALTER TABLE share_links ADD COLUMN IF NOT EXISTS token_encrypted TEXT;

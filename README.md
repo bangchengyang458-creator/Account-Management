@@ -136,3 +136,14 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`. A 
 - No destructive schema migration or PostgreSQL data reset is introduced; the new WhatsApp phone field is stored in the existing JSONB record data.
 
 Validation: Node.js syntax checks passed for `public/app.js` and `server.js`; ZIP integrity was checked. Live Railway behavior and database-backed import throughput must be confirmed after deployment.
+
+
+## V1.7.0 targeted update (2026-12-15)
+
+- Added the IG account field to Chatting, immediately after TG phone.
+- Updated Finding, Chatting and Resources department labels.
+- Added direct login-link access to issued HR share links and User Management.
+- Improved HR share-list name-column width and audit-log timestamp column width/locking.
+- Added administrator-managed custom teams. Each team is stored in PostgreSQL and receives a dedicated module using the Chatting record workflow.
+- Added dashboard headcount and account-record metrics for Chatting, Finding and each custom team.
+- Added an idempotent custom-team migration. Existing records and existing modules are retained.
