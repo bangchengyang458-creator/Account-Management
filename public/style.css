@@ -437,3 +437,65 @@ body.hr-share-page #shareContent .share-record-table td:first-child{min-width:22
 body.light-theme #content .audit-log-wrap .audit-log-table td:first-child{background:#fff}
 body.light-theme #content .audit-log-wrap .audit-log-table th:first-child{background:#efe3bf}
 body.light-theme #content .user-management-wrap .user-management-table td:first-child{background:#fff}
+
+
+/* V1.7.4 focused fixes: payroll CSV controls, issued-share table sizing,
+   and no first-paint role/login branding flash on employee links. */
+body.login-branding-pending #login{visibility:hidden}
+body.login-branding-pending{background:#080b11}
+#content .payroll-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#content .payroll-actions .btn{flex:0 0 auto;white-space:nowrap}
+#content .payroll-table{
+  width:100%!important;max-width:100%!important;
+  overflow-x:auto!important;overflow-y:visible!important;max-height:none!important;
+}
+#content .payroll-table .payroll-wide-table{
+  width:1900px!important;min-width:1900px!important;max-width:none!important;
+  table-layout:fixed!important;
+}
+#content .issued-share-wrap{
+  width:100%!important;max-width:100%!important;
+  overflow-x:auto!important;overflow-y:visible!important;max-height:none!important;
+}
+#content .issued-share-wrap .issued-share-table{
+  width:1800px!important;min-width:1800px!important;max-width:none!important;
+  table-layout:fixed!important;border-collapse:separate;border-spacing:0;
+}
+#content .issued-share-wrap .issued-share-table th,
+#content .issued-share-wrap .issued-share-table td{
+  box-sizing:border-box;vertical-align:middle;white-space:normal!important;
+  overflow-wrap:anywhere!important;word-break:normal!important;
+  padding:12px 16px!important;line-height:1.45;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(1),
+#content .issued-share-wrap .issued-share-table td:nth-child(1){
+  width:310px!important;min-width:310px!important;max-width:310px!important;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(2),
+#content .issued-share-wrap .issued-share-table td:nth-child(2){
+  width:400px!important;min-width:400px!important;max-width:400px!important;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(3),
+#content .issued-share-wrap .issued-share-table td:nth-child(3){
+  width:245px!important;min-width:245px!important;max-width:245px!important;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(4),
+#content .issued-share-wrap .issued-share-table td:nth-child(4){
+  width:230px!important;min-width:230px!important;max-width:230px!important;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(5),
+#content .issued-share-wrap .issued-share-table td:nth-child(5){
+  width:220px!important;min-width:220px!important;max-width:220px!important;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(6),
+#content .issued-share-wrap .issued-share-table td:nth-child(6){
+  width:395px!important;min-width:395px!important;max-width:395px!important;
+}
+#content .issued-share-wrap .issued-share-table td:nth-child(1),
+#content .issued-share-wrap .issued-share-table td:nth-child(2){overflow-wrap:anywhere!important}
+#content .issued-share-wrap .issued-share-table td:last-child .action-row{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+}
+@media(max-width:700px){
+  #content .payroll-actions{justify-content:flex-start}
+}

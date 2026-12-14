@@ -202,7 +202,7 @@ function showUrlModal(title,url){
   $('#copyUrlDialog').onclick=async()=>{try{await navigator.clipboard.writeText(url);toast('Link copied')}catch{const el=$('#dialogUrl');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the link')}}; 
   m.addEventListener('click',e=>{if(e.target===m)m.remove()});
 }
-async function sharesPage(){const c=$('#content');const [sd,hd,ud]=await Promise.all([api('/hr/shares'),api('/records/hr'),api('/users')]);const hrRecords=hd.records||[];users=ud.users.filter(u=>u.role==='hr');const pg=pageSlice(sd.shares,'shares');c.innerHTML=`<div class="panel"><h3>Create an HR-specific sharing link</h3><p class="muted-note">Select an employee from the existing HR records. You do not need to create a separate HR login account. The link only exposes the selected HR profile and records submitted through that link.</p><form id="shareForm" class="form-grid" style="margin-top:18px"><label>HR employee profile<select name="owner_record_id"><option value="">Select an existing HR profile</option>${hrRecords.map(r=>`<option value="${r.id}">${esc(r.data?.name||r.title)} · ID ${esc(r.data?.employee_id||'—')} · ${esc(r.data?.email_account||r.data?.hr_email||'')}</option>`).join('')}</select></label>${users.length?`<label>Legacy HR login (optional)<select name="owner_user_id"><option value="">Do not use a login account</option>${users.map(u=>`<option value="${u.id}">${esc(u.display_name)} (${esc(u.username)})</option>`).join('')}</select></label>`:''}<label>Link label<input name="label" value="HR recruitment access"></label><label>Expiry date & time<input name="expires_at" type="datetime-local"></label><div class="wide"><button class="btn primary">Generate share link</button></div></form><div id="newShare"></div></div><div class="section-head"><h3>Issued links</h3></div><div class="table-wrap"><table><thead><tr><th style="min-width:180px;width:220px">HR</th><th>Label</th><th>Created</th><th>Expires</th><th>Status</th><th>Action</th></tr></thead><tbody>${pg.items.map(s=>`<tr><td>${esc(s.hr_name||'HR')}</td><td>${esc(s.label)}</td><td>${new Date(s.created_at).toLocaleString()}</td><td>${s.expires_at?new Date(s.expires_at).toLocaleString():'Never'}</td><td>${s.revoked_at?'<span class="badge red">Deleted / Revoked</span>':s.disabled_at?'<span class="badge red">Login disabled</span>':s.expires_at&&new Date(s.expires_at)<new Date()?'<span class="badge red">Expired</span>':'<span class="badge green">Login enabled</span>'}</td><td><div class="action-row"><button class="btn small-btn" data-share-open="${s.id}">Login link</button>${!s.revoked_at&&!s.disabled_at&&!(s.expires_at&&new Date(s.expires_at)<new Date())?`<button class="btn small-btn" data-link-disable="${s.id}">Disable login</button>`:!s.revoked_at&&!s.disabled_at?'':!s.revoked_at?`<button class="btn small-btn" data-link-enable="${s.id}">Restore login</button>`:''}<button class="btn danger small-btn" data-link-delete="${s.id}">Delete link</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No links created.</td></tr>'}</tbody></table></div><div id="sharePager">${pagerHTML(pg,'shares')}</div>`;wirePager($('#sharePager'),'shares',sharesPage);c.querySelectorAll('[data-share-open]').forEach(b=>b.onclick=async()=>{const item=sd.shares.find(x=>String(x.id)===b.dataset.shareOpen);try{const link=item?.url?{url:item.url}:await api('/hr/shares/'+b.dataset.shareOpen+'/link',{method:'POST',body:JSON.stringify({})});showUrlModal('HR share login link',link.url)}catch(e){toast(e.message)}});
+async function sharesPage(){const c=$('#content');const [sd,hd,ud]=await Promise.all([api('/hr/shares'),api('/records/hr'),api('/users')]);const hrRecords=hd.records||[];users=ud.users.filter(u=>u.role==='hr');const pg=pageSlice(sd.shares,'shares');c.innerHTML=`<div class="panel"><h3>Create an HR-specific sharing link</h3><p class="muted-note">Select an employee from the existing HR records. You do not need to create a separate HR login account. The link only exposes the selected HR profile and records submitted through that link.</p><form id="shareForm" class="form-grid" style="margin-top:18px"><label>HR employee profile<select name="owner_record_id"><option value="">Select an existing HR profile</option>${hrRecords.map(r=>`<option value="${r.id}">${esc(r.data?.name||r.title)} · ID ${esc(r.data?.employee_id||'—')} · ${esc(r.data?.email_account||r.data?.hr_email||'')}</option>`).join('')}</select></label>${users.length?`<label>Legacy HR login (optional)<select name="owner_user_id"><option value="">Do not use a login account</option>${users.map(u=>`<option value="${u.id}">${esc(u.display_name)} (${esc(u.username)})</option>`).join('')}</select></label>`:''}<label>Link label<input name="label" value="HR recruitment access"></label><label>Expiry date & time<input name="expires_at" type="datetime-local"></label><div class="wide"><button class="btn primary">Generate share link</button></div></form><div id="newShare"></div></div><div class="section-head"><h3>Issued links</h3></div><div class="table-wrap issued-share-wrap"><table class="issued-share-table"><thead><tr><th>HR</th><th>Label</th><th>Created</th><th>Expires</th><th>Status</th><th>Action</th></tr></thead><tbody>${pg.items.map(s=>`<tr><td>${esc(s.hr_name||'HR')}</td><td>${esc(s.label)}</td><td>${new Date(s.created_at).toLocaleString()}</td><td>${s.expires_at?new Date(s.expires_at).toLocaleString():'Never'}</td><td>${s.revoked_at?'<span class="badge red">Deleted / Revoked</span>':s.disabled_at?'<span class="badge red">Login disabled</span>':s.expires_at&&new Date(s.expires_at)<new Date()?'<span class="badge red">Expired</span>':'<span class="badge green">Login enabled</span>'}</td><td><div class="action-row"><button class="btn small-btn" data-share-open="${s.id}">Login link</button>${!s.revoked_at&&!s.disabled_at&&!(s.expires_at&&new Date(s.expires_at)<new Date())?`<button class="btn small-btn" data-link-disable="${s.id}">Disable login</button>`:!s.revoked_at&&!s.disabled_at?'':!s.revoked_at?`<button class="btn small-btn" data-link-enable="${s.id}">Restore login</button>`:''}<button class="btn danger small-btn" data-link-delete="${s.id}">Delete link</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No links created.</td></tr>'}</tbody></table></div><div id="sharePager">${pagerHTML(pg,'shares')}</div>`;wirePager($('#sharePager'),'shares',sharesPage);c.querySelectorAll('[data-share-open]').forEach(b=>b.onclick=async()=>{const item=sd.shares.find(x=>String(x.id)===b.dataset.shareOpen);try{const link=item?.url?{url:item.url}:await api('/hr/shares/'+b.dataset.shareOpen+'/link',{method:'POST',body:JSON.stringify({})});showUrlModal('HR share login link',link.url)}catch(e){toast(e.message)}});
  const form=$('#shareForm');form.onsubmit=async e=>{e.preventDefault();const o=Object.fromEntries(new FormData(e.target));if(!o.expires_at)delete o.expires_at;if(!o.owner_record_id)delete o.owner_record_id;if(!o.owner_user_id)delete o.owner_user_id;if(!o.owner_record_id&&!o.owner_user_id)return toast('Select an HR profile');try{const d=await api('/hr/shares',{method:'POST',body:JSON.stringify(o)});$('#newShare').innerHTML=`<div class="panel" style="margin-top:15px"><b>New share link — copy and send securely</b><p class="linkbox">${esc(d.url)}</p><button class="btn small-btn" id="copyLink">Copy link</button></div>`;$('#copyLink').onclick=()=>navigator.clipboard.writeText(d.url).then(()=>toast('Link copied'));toast('Share link created');}catch(err){toast(err.message)}};
  c.querySelectorAll('[data-link-disable]').forEach(b=>b.onclick=async()=>{if(!await showConfirm('This will block anyone from opening this share link. You can restore it later.','Disable link login'))return;try{await api('/hr/shares/'+b.dataset.linkDisable+'/status',{method:'PATCH',body:JSON.stringify({active:false})});toast('Link login disabled');sharesPage()}catch(e){toast(e.message)}});
  c.querySelectorAll('[data-link-enable]').forEach(b=>b.onclick=async()=>{if(!await showConfirm('Restore access for this existing share link?','Restore link login'))return;try{await api('/hr/shares/'+b.dataset.linkEnable+'/status',{method:'PATCH',body:JSON.stringify({active:true})});toast('Link login restored');sharesPage()}catch(e){toast(e.message)}});
@@ -216,15 +216,80 @@ function monthsFromDate(value){
 function payrollTotal(o){return (Number(o.base_salary)||0)+(Number(o.commission)||0)+(Number(o.bonus)||0)-(Number(o.fine)||0)}
 async function payrollPage(){
   const c=$('#content');const [pd,hd]=await Promise.all([api('/payroll'),api('/records/hr')]);const entries=pd.entries||[],hrRecords=hd.records||[];
-  c.innerHTML=`<div class="section-head"><h3>工资表 / Payroll</h3><button class="btn primary" id="addPayroll">＋ Add payroll record</button></div>
+  c.innerHTML=`<div class="section-head"><h3>工资表 / Payroll</h3><div class="action-row payroll-actions"><button class="btn" id="importPayrollCsv">导入 CSV</button><button class="btn" id="exportPayrollCsv">导出 CSV</button><button class="btn primary" id="addPayroll">＋ Add payroll record</button></div></div>
   <p class="muted-note payroll-note">Employment date, nickname and position are synchronized from HR Management. Employment months are calculated automatically. Total salary = base salary + commission + bonus − fine.</p>
   <div class="table-wrap payroll-table wide-horizontal-table"><table class="payroll-wide-table"><thead><tr><th>入职日期</th><th>昵称</th><th>岗位</th><th>入职月数</th><th>底薪</th><th>提成</th><th>奖金</th><th>罚款</th><th>总工资</th><th>备注</th><th>操作</th></tr></thead><tbody>
   ${entries.map(x=>`<tr><td class="payroll-date">${esc(formatEmploymentDate(x.employment_date))}</td><td>${esc(x.employee_nickname||'—')}</td><td>${esc(x.employee_position||'—')}</td><td>${x.months_employed}</td><td>${Number(x.base_salary).toFixed(2)}</td><td>${Number(x.commission).toFixed(2)}</td><td>${Number(x.bonus).toFixed(2)}</td><td>${Number(x.fine).toFixed(2)}</td><td class="payroll-total">${Number(x.total_salary).toFixed(2)}</td><td>${esc(x.remarks||'—')}</td><td><div class="action-row"><button class="btn small-btn" data-payroll-edit="${x.id}">编辑</button><button class="btn danger small-btn" data-payroll-delete="${x.id}">删除</button></div></td></tr>`).join('')||'<tr><td colspan="11" class="empty">No payroll records yet. Add the first record.</td></tr>'}
   </tbody></table></div>`;
   $('#addPayroll').onclick=()=>payrollModal(null,hrRecords);
+  $('#exportPayrollCsv').onclick=()=>exportPayrollCSV(entries,hrRecords);
+  $('#importPayrollCsv').onclick=()=>importPayrollCSV(hrRecords);
   c.querySelectorAll('[data-payroll-edit]').forEach(b=>b.onclick=()=>payrollModal(entries.find(x=>String(x.id)===b.dataset.payrollEdit),hrRecords));
   c.querySelectorAll('[data-payroll-delete]').forEach(b=>b.onclick=async()=>{if(!await showConfirm('Delete this payroll record?','Delete payroll'))return;try{await api('/payroll/'+b.dataset.payrollDelete,{method:'DELETE'});toast('Payroll record deleted');payrollPage()}catch(e){toast(e.message)}});
 }
+
+function payrollCsvCell(v){const s=String(v??'');return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
+function exportPayrollCSV(entries,hrRecords){
+  const byId=new Map(hrRecords.map(r=>[String(r.id),r]));
+  const head=['hr_record_id','employee_id','nickname','join_date','position','base_salary','commission','bonus','fine','total_salary','remarks'];
+  const lines=[head.map(payrollCsvCell).join(',')];
+  entries.forEach(x=>{const hr=byId.get(String(x.hr_record_id));const d=hr?.data||{};lines.push([
+    x.hr_record_id,d.employee_id||'',x.employee_nickname||'',x.employment_date||'',x.employee_position||'',
+    x.base_salary,x.commission,x.bonus,x.fine,x.total_salary,x.remarks||''
+  ].map(payrollCsvCell).join(','));});
+  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='payroll-records.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function parsePayrollCSV(text){
+  const rows=[];let row=[],cell='',quoted=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(quoted){if(ch==='"'&&text[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=false;else cell+=ch;}
+    else if(ch==='"')quoted=true;
+    else if(ch===','){row.push(cell);cell='';}
+    else if(ch==='\n'){row.push(cell.replace(/\r$/,''));rows.push(row);row=[];cell='';}
+    else cell+=ch;
+  }
+  if(cell.length||row.length){row.push(cell.replace(/\r$/,''));rows.push(row);}
+  return rows.filter(r=>r.some(v=>String(v).trim()!==''));
+}
+function payrollHeaderKey(v){return String(v??'').replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[\s_\-./()（）:：]+/g,'');}
+async function importPayrollCSV(hrRecords){
+  const input=document.createElement('input');input.type='file';input.accept='.csv,text/csv';input.onchange=async()=>{
+    const file=input.files?.[0];if(!file)return;
+    const button=$('#importPayrollCsv');if(button)button.disabled=true;
+    try{
+      const rows=parsePayrollCSV(await file.text());if(rows.length<2)throw Error('CSV must contain a header and at least one data row.');
+      const headers=rows[0].map(payrollHeaderKey);
+      const aliases={
+        hr_record_id:['hrrecordid','hrid','recordid'],
+        employee_id:['employeeid','staffid','id'],
+        nickname:['nickname','name','employeenickname'],
+        base_salary:['basesalary','salary','base'],
+        commission:['commission','commissionamount'],
+        bonus:['bonus','bonusamount'],
+        fine:['fine','penalty','fineamount'],
+        remarks:['remarks','remark','notes','note']
+      };
+      const indexes={};for(const [field,names] of Object.entries(aliases))indexes[field]=headers.findIndex(h=>names.includes(h));
+      if(indexes.hr_record_id<0&&indexes.employee_id<0&&indexes.nickname<0)throw Error('CSV needs hr_record_id, employee_id, or nickname to identify each HR employee.');
+      const num=(row,key)=>{const i=indexes[key];const raw=i<0?'0':String(row[i]??'').trim().replace(/,/g,'');const n=Number(raw||0);if(!Number.isFinite(n)||n<0)throw Error(`Invalid ${key} value: ${raw}`);return n;};
+      const norm=s=>String(s??'').trim().toLowerCase();
+      let created=0,skipped=0;
+      for(let n=1;n<rows.length;n++){
+        const row=rows[n];if(!row.some(v=>String(v).trim()))continue;
+        const rid=indexes.hr_record_id>=0?String(row[indexes.hr_record_id]||'').trim():'';
+        const eid=indexes.employee_id>=0?norm(row[indexes.employee_id]):'';
+        const nick=indexes.nickname>=0?norm(row[indexes.nickname]):'';
+        const hr=hrRecords.find(r=>(rid&&String(r.id)===rid)||(eid&&norm(r.data?.employee_id)===eid)||(nick&&norm(r.data?.nickname||r.data?.name||r.title)===nick));
+        if(!hr)throw Error(`Row ${n+1}: HR employee not found. Check hr_record_id, employee_id, or nickname.`);
+        const payload={hr_record_id:String(hr.id),base_salary:num(row,'base_salary'),commission:num(row,'commission'),bonus:num(row,'bonus'),fine:num(row,'fine'),remarks:indexes.remarks>=0?String(row[indexes.remarks]??'').trim():''};
+        await api('/payroll',{method:'POST',body:JSON.stringify(payload)});created++;
+      }
+      toast(`Imported ${created} payroll record(s).`);await payrollPage();
+    }catch(err){toast(err.message||'Payroll CSV import failed.');if(button)button.disabled=false;}
+  };input.click();
+}
+
 function payrollModal(entry,hrRecords){
   if(!hrRecords.length)return toast('Add HR employee records before creating payroll.');
   const m=document.createElement('div');m.className='modal-backdrop';
@@ -290,7 +355,7 @@ async function loadLoginBranding(){
     document.title=title;
   }catch(e){/* Keep the standard login branding when the account is unavailable. */}
 }
-loadLoginBranding();
+loadLoginBranding().finally(()=>document.body.classList.remove('login-branding-pending'));
 
 if(loginUserFromLink){sessionStorage.removeItem('hram-isolated-session');sessionStorage.setItem('hram-isolated-tab','1');$('#loginUser').value=loginUserFromLink;$('#loginPass').focus();history.replaceState(null,'',window.location.pathname);}
 $('#loginForm').onsubmit=async e=>{e.preventDefault();$('#loginError').textContent='';try{if(loginChallenge){const d=await api('/auth/2fa/login',{method:'POST',body:JSON.stringify({challenge_token:loginChallenge,code:$('#loginCode').value})});if(d.session_token)sessionStorage.setItem('hram-isolated-session',d.session_token);loginChallenge=null;}else{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('#loginUser').value,password:$('#loginPass').value,isolated:isolatedLoginMode})});if(d.requires_2fa){loginChallenge=d.challenge_token;$('#loginCodeWrap').classList.remove('hidden');$('#loginCode').required=true;$('#loginCode').focus();return;}if(d.session_token)sessionStorage.setItem('hram-isolated-session',d.session_token);}await start()}catch(err){$('#loginError').textContent=err.message}};$('#logout').onclick=async()=>{const isolated=!!sessionStorage.getItem('hram-isolated-session');await api('/auth/logout',{method:'POST',body:JSON.stringify({isolated})});if(isolated)sessionStorage.removeItem('hram-isolated-session');location.reload()};start();

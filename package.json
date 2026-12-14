@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "private": true,
-  "description": "Workforce Account Center with full-width tables, role-specific login pages and restricted HR workspace",
+  "description": "Workforce Account Center with payroll CSV tools, stable role-specific login branding and wide HR share records",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
