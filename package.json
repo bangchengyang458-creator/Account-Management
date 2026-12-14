@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
-  "description": "Workforce account center with dynamic teams, team dashboards, account fields and share/login link improvements",
+  "description": "Workforce Account Center with custom team navigation, persistent payroll, login link dialogs and layout fixes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

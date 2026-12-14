@@ -189,3 +189,71 @@ body.light-theme *::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#d
 #content:has(#auditPager) .table-wrap th.audit-time,#content:has(#auditPager) .table-wrap td.audit-time{width:190px;min-width:190px;max-width:190px;white-space:nowrap;word-break:keep-all;overflow-wrap:normal;position:sticky;left:0;z-index:2;background:var(--panel);}
 #content:has(#auditPager) .table-wrap th.audit-time{z-index:3;background:var(--head);}
 #content:has(#sharePager) .table-wrap th:first-child,#content:has(#sharePager) .table-wrap td:first-child{min-width:220px;width:220px;white-space:normal;}
+
+
+/* V1.7.1: readable, non-overlapping audit timestamps during horizontal scrolling. */
+#content:has(#auditPager) .table-wrap{overflow:auto;position:relative;isolation:isolate}
+#content:has(#auditPager) .table-wrap table{width:1800px;min-width:1800px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+#content:has(#auditPager) .table-wrap th:nth-child(1),
+#content:has(#auditPager) .table-wrap td:nth-child(1){width:230px;min-width:230px;max-width:230px;position:sticky;left:0;white-space:nowrap;overflow:hidden;text-overflow:clip;background:var(--panel);z-index:2;padding-left:14px;padding-right:14px}
+#content:has(#auditPager) .table-wrap th:nth-child(1){background:var(--head,#1b2533);z-index:4}
+#content:has(#auditPager) .table-wrap th:nth-child(2),#content:has(#auditPager) .table-wrap td:nth-child(2){width:210px;min-width:210px}
+#content:has(#auditPager) .table-wrap th:nth-child(3),#content:has(#auditPager) .table-wrap td:nth-child(3){width:230px;min-width:230px}
+#content:has(#auditPager) .table-wrap th:nth-child(4),#content:has(#auditPager) .table-wrap td:nth-child(4){width:180px;min-width:180px}
+#content:has(#auditPager) .table-wrap th:nth-child(5),#content:has(#auditPager) .table-wrap td:nth-child(5){width:150px;min-width:150px}
+#content:has(#auditPager) .table-wrap th:nth-child(6),#content:has(#auditPager) .table-wrap td:nth-child(6){width:600px;min-width:600px}
+#content:has(#auditPager) .table-wrap td{max-width:none;overflow-wrap:anywhere}
+#content:has(#auditPager) .table-wrap td:first-child{font-variant-numeric:tabular-nums}
+
+/* Larger primary interface typography; dense record lists and workspace navigation stay compact. */
+.main #content h3{font-size:16px}
+.main #content .panel h3,.main #content .section-head h3{font-size:17px}
+.main #content label{font-size:13px}
+.main #content input,.main #content select,.main #content textarea{font-size:14px}
+.main #content .btn{font-size:12px;padding:11px 15px}
+.main #content .muted-note{font-size:12px}
+.main #content .stat-card .label{font-size:13px}
+.main #content .stat-card .hint{font-size:12px}
+.main #content .quick b{font-size:14px}
+.main #content .quick span{font-size:12px}
+.main #content .table-wrap table,.main #content .table-wrap th,.main #content .table-wrap td,
+.sidebar nav,.sidebar nav button{font-size:inherit}
+.main #content .table-wrap table{font-size:11px}
+.main #content .table-wrap th,.main #content .table-wrap td{font-size:11px}
+.payroll-table table{min-width:1450px}
+.payroll-table td,.payroll-table th{white-space:nowrap}
+.payroll-table .payroll-total{color:var(--gold2);font-weight:800}
+.payroll-modal{width:min(820px,100%)}
+.link-dialog{width:min(620px,100%)}
+.link-dialog .linkbox{font-size:13px;line-height:1.65;user-select:text}
+.link-dialog .modal-actions{margin-top:20px}
+
+/* Light mode uses high-contrast near-black text throughout white surfaces. */
+body.light-theme{--text:#000000;--muted:#303030}
+body.light-theme .main,body.light-theme .main #content,
+body.light-theme .main #content p,body.light-theme .main #content label,
+body.light-theme .main #content h3,body.light-theme .main #content .muted-note,
+body.light-theme .topbar h2,body.light-theme .topbar .eyebrow{color:#000}
+body.light-theme .main #content .stat-card .label,
+body.light-theme .main #content .stat-card .hint,
+body.light-theme .main #content .quick span{color:#222}
+body.light-theme nav button{color:#111}
+body.light-theme .sidebar-bottom #who,body.light-theme .sidebar-bottom #who small{color:#111}
+body.light-theme input,body.light-theme select,body.light-theme textarea{color:#000}
+body.light-theme input::placeholder,body.light-theme textarea::placeholder{color:#555;opacity:1}
+body.light-theme .btn{color:#111}
+body.light-theme .linkbox{color:#3d2d08;background:#fff}
+body.light-theme #content:has(#auditPager) .table-wrap td:nth-child(1){background:#fff}
+body.light-theme #content:has(#auditPager) .table-wrap th:nth-child(1){background:#f1e7c9}
+
+/* Explicit contrast rule requested: every visible text glyph in light mode is black. */
+body.light-theme .app :is(h1,h2,h3,h4,p,span,b,strong,label,small,td,th,a,button,summary,li,div),
+body.light-theme .modal :is(h1,h2,h3,h4,p,span,b,strong,label,small,td,th,a,button,summary,li,div){color:#000!important}
+body.light-theme .app input,body.light-theme .app select,body.light-theme .app textarea{color:#000!important}
+body.light-theme .app input::placeholder,body.light-theme .app textarea::placeholder{color:#333!important;opacity:1}
+
+.main .topbar h2{font-size:25px}
+.main .top-actions .btn{font-size:12px}
+.main .top-actions .secure-pill,.main .top-actions .role-pill{font-size:11px}
+.main #content .table-wrap .btn{font-size:10px;padding:6px 9px}
+.main #content .pagination{font-size:10px}

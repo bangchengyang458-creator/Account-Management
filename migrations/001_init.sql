@@ -96,3 +96,24 @@ ALTER TABLE records DROP CONSTRAINT IF EXISTS records_module_check;
 CREATE INDEX IF NOT EXISTS custom_teams_created_idx ON custom_teams(created_at,id);
 
 ALTER TABLE share_links ADD COLUMN IF NOT EXISTS token_encrypted TEXT;
+
+
+-- V1.7.1: persistent payroll records linked to HR employee records.
+CREATE TABLE IF NOT EXISTS payroll_entries (
+  id BIGSERIAL PRIMARY KEY,
+  hr_record_id BIGINT REFERENCES records(id) ON DELETE SET NULL,
+  employment_date DATE,
+  employee_nickname VARCHAR(240) NOT NULL DEFAULT '',
+  employee_position VARCHAR(240) NOT NULL DEFAULT '',
+  base_salary NUMERIC(14,2) NOT NULL DEFAULT 0,
+  commission NUMERIC(14,2) NOT NULL DEFAULT 0,
+  bonus NUMERIC(14,2) NOT NULL DEFAULT 0,
+  fine NUMERIC(14,2) NOT NULL DEFAULT 0,
+  remarks TEXT NOT NULL DEFAULT '',
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  updated_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS payroll_entries_hr_record_idx ON payroll_entries(hr_record_id);
+CREATE INDEX IF NOT EXISTS payroll_entries_updated_idx ON payroll_entries(updated_at DESC,id DESC);

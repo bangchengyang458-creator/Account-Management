@@ -114,7 +114,7 @@ app.get('/api/users', auth, requireAdmin, async (_req,res)=>{ const r=await pool
 app.patch('/api/users/:id', auth, requireAdmin, async (req,res)=>{ const {active,role,display_name,password}=req.body||{}; const target=await pool.query('SELECT * FROM users WHERE id=$1',[req.params.id]); if(!target.rowCount) return res.status(404).json({error:'User not found.'}); if(req.user.role!=='super_admin' && target.rows[0].role==='super_admin') return res.status(403).json({error:'Cannot modify Super Admin.'}); if(target.rows[0].role==='super_admin' && active===false) return res.status(400).json({error:'Super Admin cannot be disabled here.'}); const fields=[],vals=[]; const add=(k,v)=>{vals.push(v);fields.push(`${k}=$${vals.length}`)}; if(typeof active==='boolean') add('active',active); if(display_name) add('display_name',display_name); if(role && ['admin','editor','viewer','hr'].includes(role)) add('role',role); if(password){if(password.length<12)return res.status(400).json({error:'Password must be at least 12 characters.'});add('password_hash',await bcrypt.hash(password,12));} if(!fields.length)return res.status(400).json({error:'No valid changes.'}); vals.push(req.params.id); const r=await pool.query(`UPDATE users SET ${fields.join(',')},updated_at=NOW() WHERE id=$${vals.length} RETURNING id,username,display_name,role,active`,vals); await audit(req.user.id,'user_updated',null,null,{target_user_id:Number(req.params.id)});res.json({user:r.rows[0]}); });
 
 // Standard module access. HR users can only access their own HR records; other roles are permission-gated.
-function canAccessModule(user,module,write=false){ if(user.role==='super_admin'||user.role==='admin') return true; if(module==='hr') return user.role==='hr'; if(write) return user.role==='editor'; return ['editor','viewer'].includes(user.role); }
+function canAccessModule(user,module,write=false){ if(user.role==='super_admin'||user.role==='admin') return true; if(module==='hr') return user.role==='hr'; if(/^team_\d+$/.test(String(module||''))) return write?user.role==='editor':['editor','viewer'].includes(user.role); if(write) return user.role==='editor'; return ['editor','viewer'].includes(user.role); }
 
 // Parse CSV/XLS/XLSX uploads in memory. No files are persisted on Railway.
 app.post('/api/import/parse/:module', auth, express.raw({type:'application/octet-stream',limit:'15mb'}), async (req,res)=>{
@@ -148,6 +148,24 @@ app.delete('/api/records/:module/:id', auth, async (req,res)=>{const m=req.param
 // HR share links: only Super Admin can issue/revoke; link token is stored hashed, and HR can only touch records owned by its owner.
 app.post('/api/hr/shares',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can create HR share links.'});const {owner_user_id,owner_record_id,expires_at,label='HR share'}=req.body||{};let userId=owner_user_id||null,recordId=owner_record_id||null;if(recordId){const rec=await pool.query("SELECT id FROM records WHERE id=$1 AND module='hr'",[recordId]);if(!rec.rowCount)return res.status(400).json({error:'Select a valid HR employee record.'});}else{const u=await pool.query("SELECT id FROM users WHERE id=$1 AND role='hr'",[userId]);if(!u.rowCount)return res.status(400).json({error:'Select a valid HR employee or HR profile.'});}let expiry=null;if(expires_at){expiry=new Date(expires_at);if(Number.isNaN(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'Expiry must be a future date.'});}const token=crypto.randomBytes(32).toString('base64url');const hash=crypto.createHash('sha256').update(token).digest('hex');const r=await pool.query('INSERT INTO share_links(owner_user_id,owner_record_id,token_hash,token_encrypted,label,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,owner_user_id,owner_record_id,label,expires_at,created_at',[userId,recordId,hash,encryptValue(token),label,expiry,req.user.id]);await audit(req.user.id,'hr_share_created','hr',recordId?Number(recordId):null,{share_id:r.rows[0].id,owner_user_id:userId,owner_record_id:recordId});res.status(201).json({share:r.rows[0],url:`${process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`}/hr-share/${token}`});});
 app.get('/api/hr/shares',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can manage share links.'});const r=await pool.query('SELECT s.id,s.owner_user_id,s.owner_record_id,s.label,s.expires_at,s.revoked_at,s.disabled_at,s.created_at,s.last_used_at,s.token_encrypted,COALESCE(u.display_name,rec.title) AS hr_name FROM share_links s LEFT JOIN users u ON u.id=s.owner_user_id LEFT JOIN records rec ON rec.id=s.owner_record_id ORDER BY s.created_at DESC');res.json({shares:r.rows.map(x=>({...x,url:x.token_encrypted?`${process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`}/hr-share/${decryptValue(x.token_encrypted)}`:null}))});});
+
+app.post('/api/hr/shares/:id/link',auth,async(req,res)=>{
+  if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can retrieve HR share links.'});
+  const current=await pool.query('SELECT id,token_encrypted,token_hash,expires_at,revoked_at,disabled_at FROM share_links WHERE id=$1',[req.params.id]);
+  if(!current.rowCount)return res.status(404).json({error:'Share link not found.'});
+  const row=current.rows[0];
+  if(row.revoked_at)return res.status(409).json({error:'This share link was deleted or revoked. Create a new share link instead.'});
+  if(row.expires_at&&new Date(row.expires_at)<=new Date())return res.status(409).json({error:'This share link has expired. Create a new share link instead.'});
+  let token=row.token_encrypted?decryptValue(row.token_encrypted):null;
+  if(!token){
+    token=crypto.randomBytes(32).toString('base64url');
+    const hash=crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query('UPDATE share_links SET token_hash=$1,token_encrypted=$2 WHERE id=$3',[hash,encryptValue(token),req.params.id]);
+    await audit(req.user.id,'hr_share_link_reissued','hr',null,{share_id:Number(req.params.id)});
+  }
+  const url=`${process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`}/hr-share/${token}`;
+  res.json({url});
+});
 app.post('/api/hr/shares/:id/revoke',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can revoke share links.'});const r=await pool.query('UPDATE share_links SET revoked_at=NOW() WHERE id=$1 AND revoked_at IS NULL RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'Active share link not found.'});await audit(req.user.id,'hr_share_revoked','hr',null,{share_id:Number(req.params.id)});res.json({ok:true});}); 
 app.patch('/api/hr/shares/:id/status',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can change HR link status.'});const active=req.body?.active===true;if(active){const r=await pool.query('UPDATE share_links SET disabled_at=NULL WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'Link cannot be restored because it is revoked or expired.'});await audit(req.user.id,'hr_share_restored','hr',null,{share_id:Number(req.params.id)});}else{const r=await pool.query('UPDATE share_links SET disabled_at=NOW() WHERE id=$1 AND revoked_at IS NULL RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'Link not found or permanently revoked.'});await audit(req.user.id,'hr_share_disabled','hr',null,{share_id:Number(req.params.id)});}res.json({ok:true});});
 app.delete('/api/hr/shares/:id',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can delete HR share links.'});const r=await pool.query('DELETE FROM share_links WHERE id=$1 RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'Link not found.'});await audit(req.user.id,'hr_share_deleted','hr',null,{share_id:Number(req.params.id)});res.json({ok:true});});
@@ -161,6 +179,59 @@ app.get('/api/search',auth,async(req,res)=>{const q=String(req.query.q||'').trim
 app.get('/api/teams',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,created_at FROM custom_teams ORDER BY created_at,id');res.json({teams:r.rows});});
 app.post('/api/teams',auth,requireAdmin,async(req,res)=>{const name=String(req.body?.name||'').trim();if(!name||name.length>80)return res.status(400).json({error:'Team name is required (maximum 80 characters).'});try{const r=await pool.query('INSERT INTO custom_teams(name,created_by) VALUES($1,$2) RETURNING id,name,created_at',[name,req.user.id]);await audit(req.user.id,'team_created','team_'+r.rows[0].id,null,{name});res.status(201).json({team:r.rows[0]});}catch(e){if(e.code==='23505')return res.status(409).json({error:'A team with this name already exists.'});throw e;}});
 app.delete('/api/teams/:id',auth,requireAdmin,async(req,res)=>{const id=Number(req.params.id);const t=await pool.query('SELECT id,name FROM custom_teams WHERE id=$1',[id]);if(!t.rowCount)return res.status(404).json({error:'Team not found.'});const module='team_'+id;const count=await pool.query('SELECT COUNT(*)::int AS n FROM records WHERE module=$1',[module]);if(count.rows[0].n)return res.status(409).json({error:'This team still has records. Move or delete its records before deleting the team.'});await pool.query('DELETE FROM custom_teams WHERE id=$1',[id]);await audit(req.user.id,'team_deleted',module,null,{name:t.rows[0].name});res.json({ok:true});});
+
+function monthsEmployed(dateValue, now=new Date()){
+  if(!dateValue)return 0;
+  const start=new Date(String(dateValue).slice(0,10)+'T00:00:00Z');
+  if(Number.isNaN(start.getTime())||start>now)return 0;
+  let months=(now.getUTCFullYear()-start.getUTCFullYear())*12+(now.getUTCMonth()-start.getUTCMonth());
+  if(now.getUTCDate()<start.getUTCDate())months--;
+  return Math.max(0,months);
+}
+app.get('/api/payroll',auth,requireAdmin,async(req,res)=>{
+  const q=await pool.query(`SELECT p.*,COALESCE(NULLIF(r.data->>'join_date',''),p.employment_date::text) AS current_join_date,
+    COALESCE(NULLIF(r.data->>'nickname',''),NULLIF(r.data->>'name',''),p.employee_nickname) AS current_nickname,
+    COALESCE(NULLIF(r.data->>'position',''),p.employee_position) AS current_position
+    FROM payroll_entries p LEFT JOIN records r ON r.id=p.hr_record_id AND r.module='hr'
+    ORDER BY p.updated_at DESC,p.id DESC`);
+  res.json({entries:q.rows.map(x=>({...x,employment_date:x.current_join_date||null,employee_nickname:x.current_nickname||'',employee_position:x.current_position||'',months_employed:monthsEmployed(x.current_join_date),total_salary:Number(x.base_salary)+Number(x.commission)+Number(x.bonus)-Number(x.fine)}))});
+});
+app.post('/api/payroll',auth,requireAdmin,async(req,res)=>{
+  const {hr_record_id,base_salary=0,commission=0,bonus=0,fine=0,remarks=''}=req.body||{};
+  const hr=await pool.query("SELECT id,data,title FROM records WHERE id=$1 AND module='hr'",[hr_record_id]);
+  if(!hr.rowCount)return res.status(400).json({error:'Select a valid HR employee record.'});
+  const d=hr.rows[0].data||{};
+  const vals=[Number(base_salary),Number(commission),Number(bonus),Number(fine)];
+  if(vals.some(v=>!Number.isFinite(v)||v<0))return res.status(400).json({error:'Salary amounts must be valid non-negative numbers.'});
+  const nickname=String(d.nickname||d.name||hr.rows[0].title||'').slice(0,240);
+  const position=String(d.position||'').slice(0,240);
+  const joinDate=d.join_date||null;
+  const q=await pool.query(`INSERT INTO payroll_entries(hr_record_id,employment_date,employee_nickname,employee_position,base_salary,commission,bonus,fine,remarks,created_by,updated_by)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING *`,
+    [hr_record_id,joinDate,nickname,position,...vals,String(remarks||'').slice(0,3000),req.user.id]);
+  await audit(req.user.id,'payroll_created','payroll',q.rows[0].id,{hr_record_id:Number(hr_record_id)});
+  res.status(201).json({entry:q.rows[0]});
+});
+app.patch('/api/payroll/:id',auth,requireAdmin,async(req,res)=>{
+  const {hr_record_id,base_salary=0,commission=0,bonus=0,fine=0,remarks=''}=req.body||{};
+  const hr=await pool.query("SELECT id,data,title FROM records WHERE id=$1 AND module='hr'",[hr_record_id]);
+  if(!hr.rowCount)return res.status(400).json({error:'Select a valid HR employee record.'});
+  const vals=[Number(base_salary),Number(commission),Number(bonus),Number(fine)];
+  if(vals.some(v=>!Number.isFinite(v)||v<0))return res.status(400).json({error:'Salary amounts must be valid non-negative numbers.'});
+  const d=hr.rows[0].data||{}, nickname=String(d.nickname||d.name||hr.rows[0].title||'').slice(0,240), position=String(d.position||'').slice(0,240);
+  const q=await pool.query(`UPDATE payroll_entries SET hr_record_id=$1,employment_date=$2,employee_nickname=$3,employee_position=$4,base_salary=$5,commission=$6,bonus=$7,fine=$8,remarks=$9,updated_by=$10,updated_at=NOW() WHERE id=$11 RETURNING *`,
+    [hr_record_id,d.join_date||null,nickname,position,...vals,String(remarks||'').slice(0,3000),req.user.id,req.params.id]);
+  if(!q.rowCount)return res.status(404).json({error:'Payroll record not found.'});
+  await audit(req.user.id,'payroll_updated','payroll',Number(req.params.id),{hr_record_id:Number(hr_record_id)});
+  res.json({entry:q.rows[0]});
+});
+app.delete('/api/payroll/:id',auth,requireAdmin,async(req,res)=>{
+  const q=await pool.query('DELETE FROM payroll_entries WHERE id=$1 RETURNING id',[req.params.id]);
+  if(!q.rowCount)return res.status(404).json({error:'Payroll record not found.'});
+  await audit(req.user.id,'payroll_deleted','payroll',Number(req.params.id));
+  res.json({ok:true});
+});
+
 app.get('/api/stats',auth,async(req,res)=>{if(!['super_admin','admin'].includes(req.user.role))return res.status(403).json({error:'Administrator permission required.'});const users=await pool.query("SELECT COUNT(*)::int AS employees FROM users WHERE role IN ('hr','editor','viewer') AND active=TRUE");const totals=await pool.query("SELECT module,COUNT(*)::int AS count FROM records GROUP BY module");const rows=await pool.query("SELECT CASE WHEN lower(COALESCE(data->>'status','')) IN ('normal','正常') THEN 'normal' WHEN lower(COALESCE(data->>'status','')) IN ('abnormal','不正常','异常') THEN 'abnormal' ELSE COALESCE(NULLIF(data->>'status',''),'unspecified') END AS status,COUNT(*)::int AS count FROM records WHERE module IN ('resources','work_numbers','chatting','finding') GROUP BY 1");const usage=await pool.query("SELECT CASE WHEN lower(COALESCE(data->>'usage_status','')) IN ('in_use','in use','使用中') THEN 'in_use' WHEN lower(COALESCE(data->>'usage_status','')) IN ('available','unused','未使用') THEN 'available' ELSE COALESCE(NULLIF(data->>'usage_status',''),'unspecified') END AS status,COUNT(*)::int AS count FROM records WHERE module IN ('resources','work_numbers','chatting','finding') GROUP BY 1");const hr=await pool.query("SELECT COUNT(*)::int AS total,COALESCE(SUM(NULLIF(data->>'effective','')::numeric),0)::int AS effective FROM records WHERE module='hr'");const finding=await pool.query("SELECT COUNT(DISTINCT COALESCE(NULLIF(BTRIM(data->>'employee_id'),''),id::text))::int AS people,COUNT(DISTINCT COALESCE(NULLIF(BTRIM(data->>'employee_id'),''),id::text))::int AS effective FROM records WHERE module='finding'");const accountRecords=await pool.query("SELECT COUNT(*)::int AS total FROM records WHERE module IN ('finding','chatting','resources','work_numbers')");const chatting=await pool.query("SELECT COUNT(DISTINCT COALESCE(NULLIF(BTRIM(data->>'employee_id'),''),id::text))::int AS people,COUNT(*)::int AS accounts FROM records WHERE module='chatting'");const findingAccounts=await pool.query("SELECT COUNT(*)::int AS accounts FROM records WHERE module='finding'");const teams=await pool.query('SELECT t.id,t.name,COUNT(r.id)::int AS accounts,COUNT(DISTINCT COALESCE(NULLIF(BTRIM(r.data->>\'employee_id\'),\'\'),r.id::text))::int AS people FROM custom_teams t LEFT JOIN records r ON r.module=\'team_\'||t.id GROUP BY t.id,t.name ORDER BY t.created_at,t.id');res.json({teams:teams.rows,employees:users.rows[0].employees,hr:hr.rows[0],finding:{...finding.rows[0],accounts:findingAccounts.rows[0].accounts},chatting:chatting.rows[0],account_records:accountRecords.rows[0].total,modules:Object.fromEntries(totals.rows.map(x=>[x.module,x.count])),status:Object.fromEntries(rows.rows.map(x=>[x.status||'unspecified',x.count])),usage:Object.fromEntries(usage.rows.map(x=>[x.status||'unspecified',x.count]))});});
 app.post('/api/assignments',auth,async(req,res)=>{if(!['super_admin','admin','editor'].includes(req.user.role))return res.status(403).json({error:'No permission.'});let {record_id,assigned_to,team='',device='',status='in_use',notes='',platform_nickname=''}=req.body||{};if(platform_nickname)platform_nickname=canonicalPlatformValue(platform_nickname);if(!record_id||!assigned_to)return res.status(400).json({error:'Record and assignee are required.'});try{const r=await pool.query('INSERT INTO assignments(record_id,assigned_to,team,device,status,notes,created_by,platform_nickname) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(record_id) DO UPDATE SET assigned_to=EXCLUDED.assigned_to,team=EXCLUDED.team,device=EXCLUDED.device,status=EXCLUDED.status,notes=EXCLUDED.notes,platform_nickname=EXCLUDED.platform_nickname RETURNING *',[record_id,assigned_to,team,device,status,notes,req.user.id,platform_nickname]);await audit(req.user.id,'assignment_updated',null,record_id,{assigned_to,team,device,status});res.json({assignment:r.rows[0]});}catch(e){if(e.code==='23503')return res.status(404).json({error:'Record not found.'});throw e;}});
 app.get('/api/assignments',auth,async(req,res)=>{const r=await pool.query('SELECT a.*,r.module,r.title,r.data FROM assignments a JOIN records r ON r.id=a.record_id ORDER BY a.created_at DESC');res.json({assignments:r.rows});});

@@ -147,3 +147,15 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`; ZI
 - Added administrator-managed custom teams. Each team is stored in PostgreSQL and receives a dedicated module using the Chatting record workflow.
 - Added dashboard headcount and account-record metrics for Chatting, Finding and each custom team.
 - Added an idempotent custom-team migration. Existing records and existing modules are retained.
+
+
+## V1.7.1 targeted update
+
+- Custom teams now appear directly beneath Chatting/推广部 in the workspace navigation.
+- Added a persistent Payroll / 工资表 module for administrators. Payroll entries link to HR records; employment date, nickname and position are synchronized from HR data, tenure months are calculated automatically, and total salary is base + commission + bonus - fine.
+- HR share Login link and User Management Login link now open a centered branded modal with a copy action instead of navigating away.
+- Added secure re-issuance for legacy HR share links whose original token was not stored in recoverable form. Revoked or expired links remain unavailable.
+- Audit log timestamp column now has a fixed 230px width, a sticky first column and fixed adjacent column widths to prevent overlap while scrolling.
+- Increased primary page typography while leaving sidebar/workspace navigation and record-list text compact.
+- Light theme now enforces black text for readable contrast.
+- Existing account modules, records, HR records, users, and audit history are retained. Added only the payroll migration/table and related API/UI code.
