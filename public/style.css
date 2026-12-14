@@ -257,3 +257,38 @@ body.light-theme .app input::placeholder,body.light-theme .app textarea::placeho
 .main .top-actions .secure-pill,.main .top-actions .role-pill{font-size:11px}
 .main #content .table-wrap .btn{font-size:10px;padding:6px 9px}
 .main #content .pagination{font-size:10px}
+
+
+/* V1.7.2 targeted layout fixes: stable full-width timestamps and payroll employment dates. */
+#content .audit-log-wrap{overflow:auto;position:relative;isolation:isolate}
+#content .audit-log-wrap .audit-log-table{width:1800px;min-width:1800px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+#content .audit-log-wrap .audit-log-table th:first-child,
+#content .audit-log-wrap .audit-log-table td:first-child{
+  box-sizing:border-box;width:245px;min-width:245px;max-width:245px;
+  white-space:nowrap;word-break:normal;overflow-wrap:normal;
+  position:sticky;left:0;padding-left:14px;padding-right:14px;
+  font-variant-numeric:tabular-nums;z-index:3;background:var(--panel);
+}
+#content .audit-log-wrap .audit-log-table th:first-child{z-index:5;background:var(--head,#1b2533)}
+#content .audit-log-wrap .audit-log-table th:nth-child(2),
+#content .audit-log-wrap .audit-log-table td:nth-child(2){width:220px;min-width:220px}
+#content .audit-log-wrap .audit-log-table th:nth-child(3),
+#content .audit-log-wrap .audit-log-table td:nth-child(3){width:230px;min-width:230px}
+#content .audit-log-wrap .audit-log-table th:nth-child(4),
+#content .audit-log-wrap .audit-log-table td:nth-child(4){width:180px;min-width:180px}
+#content .audit-log-wrap .audit-log-table th:nth-child(5),
+#content .audit-log-wrap .audit-log-table td:nth-child(5){width:150px;min-width:150px}
+#content .audit-log-wrap .audit-log-table th:nth-child(6),
+#content .audit-log-wrap .audit-log-table td:nth-child(6){width:600px;min-width:600px}
+#content .audit-log-wrap .audit-log-table td:not(:first-child){overflow-wrap:anywhere}
+#content .payroll-table table{width:1750px;min-width:1750px;table-layout:fixed}
+#content .payroll-table th:first-child,
+#content .payroll-table td.payroll-date{
+  box-sizing:border-box;width:235px;min-width:235px;max-width:235px;
+  white-space:nowrap;word-break:normal;overflow-wrap:normal;
+  font-variant-numeric:tabular-nums;padding-left:14px;padding-right:14px;
+}
+#content .payroll-table th:nth-child(2),#content .payroll-table td:nth-child(2){width:170px;min-width:170px}
+#content .payroll-table th:nth-child(3),#content .payroll-table td:nth-child(3){width:150px;min-width:150px}
+body.light-theme #content .audit-log-wrap .audit-log-table td:first-child{background:#fff}
+body.light-theme #content .audit-log-wrap .audit-log-table th:first-child{background:#f1e7c9}

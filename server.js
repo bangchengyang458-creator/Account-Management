@@ -64,7 +64,7 @@ async function init() {
 }
 function signToken(user) { return jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '12h' }); }
 function auth(req,res,next) {
-  const token = req.cookies.session || (req.headers.authorization || '').replace(/^Bearer\s+/i,'');
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i,'') || req.cookies.session;
   if (!token) return res.status(401).json({ error: 'Authentication required.' });
   try { req.user = jwt.verify(token, JWT_SECRET); next(); } catch { return res.status(401).json({ error: 'Session expired. Please sign in again.' }); }
 }
@@ -87,13 +87,14 @@ app.post('/api/auth/login', async (req,res) => {
   const result = await pool.query('SELECT * FROM users WHERE username=$1 AND active=TRUE', [String(username).trim()]);
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({error:'Invalid username or password.'});
-  if(user.totp_enabled){const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login'},JWT_SECRET,{expiresIn:'5m'});return res.json({requires_2fa:true,challenge_token:challenge});}
+  if(user.totp_enabled){const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});return res.json({requires_2fa:true,challenge_token:challenge});}
   const token = signToken(user);
+  if(req.body?.isolated===true){await audit(user.id,'login_isolated');return res.json({user:safeUser(user),session_token:token,isolated:true});}
   res.cookie('session', token, { httpOnly:true, secure: process.env.NODE_ENV === 'production', sameSite:'strict', maxAge:12*60*60*1000 });
   await audit(user.id,'login'); res.json({user:safeUser(user)});
 });
-app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});await audit(u.id,'login_2fa');res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});
-app.post('/api/auth/logout', (_req,res) => { res.clearCookie('session'); res.json({ok:true}); });
+app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);if(payload.isolated===true){await audit(u.id,'login_2fa_isolated');return res.json({user:safeUser(u),session_token:token,isolated:true});}res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});await audit(u.id,'login_2fa');res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});
+app.post('/api/auth/logout', (req,res) => { if(req.body?.isolated===true)return res.json({ok:true,isolated:true});res.clearCookie('session');res.json({ok:true}); });
 app.get('/api/auth/me', auth, async (req,res) => { const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[req.user.id]); if(!r.rowCount) return res.status(401).json({error:'Account disabled.'}); res.json({user:safeUser(r.rows[0])}); });
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{const r=await pool.query('SELECT totp_enabled FROM users WHERE id=$1',[req.user.id]);res.json({enabled:!!r.rows[0]?.totp_enabled});});
 app.post('/api/auth/2fa/setup',auth,async(req,res)=>{const r=await pool.query('SELECT username FROM users WHERE id=$1',[req.user.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[encryptValue(secret),req.user.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:260,margin:2});res.json({secret,otpauth_url,qr_data_url});});
@@ -110,7 +111,19 @@ app.post('/api/users', auth, requireAdmin, async (req,res) => {
   if(req.user.role!=='super_admin' && role==='admin') return res.status(403).json({error:'Only Super Admin can create administrators.'});
   try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO users(username,display_name,password_hash,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name,role,active',[username,display_name,hash,role]); await audit(req.user.id,'user_created',null,null,{username,role}); res.status(201).json({user:r.rows[0]}); } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Username already exists.'}); throw e; }
 });
-app.get('/api/users', auth, requireAdmin, async (_req,res)=>{ const r=await pool.query('SELECT id,username,display_name,role,active,totp_enabled,created_at FROM users ORDER BY created_at DESC'); res.json({users:r.rows}); });
+app.get('/api/users', auth, requireAdmin, async (_req,res)=>{ const r=await pool.query('SELECT id,username,display_name,role,active,totp_enabled AS two_factor_enabled,created_at FROM users ORDER BY created_at DESC'); res.json({users:r.rows}); });
+app.post('/api/users/:id/login-link',auth,async(req,res)=>{
+  if(!['super_admin','admin'].includes(req.user.role))return res.status(403).json({error:'Administrator permission required.'});
+  const r=await pool.query('SELECT id,username,role,active FROM users WHERE id=$1',[req.params.id]);
+  if(!r.rowCount)return res.status(404).json({error:'User not found.'});
+  const target=r.rows[0];
+  if(target.role==='super_admin'||(req.user.role!=='super_admin'&&target.role==='admin'))return res.status(403).json({error:'You cannot generate a login link for this administrator account.'});
+  if(!target.active)return res.status(400).json({error:'This account is disabled. Enable it before generating a login link.'});
+  const baseUrl=String(process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`).replace(/\/+$/,'');
+  const url=`${baseUrl}/user-login/${encodeURIComponent(target.username)}`;
+  await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});
+  res.json({url,username:target.username});
+});
 app.patch('/api/users/:id', auth, requireAdmin, async (req,res)=>{ const {active,role,display_name,password}=req.body||{}; const target=await pool.query('SELECT * FROM users WHERE id=$1',[req.params.id]); if(!target.rowCount) return res.status(404).json({error:'User not found.'}); if(req.user.role!=='super_admin' && target.rows[0].role==='super_admin') return res.status(403).json({error:'Cannot modify Super Admin.'}); if(target.rows[0].role==='super_admin' && active===false) return res.status(400).json({error:'Super Admin cannot be disabled here.'}); const fields=[],vals=[]; const add=(k,v)=>{vals.push(v);fields.push(`${k}=$${vals.length}`)}; if(typeof active==='boolean') add('active',active); if(display_name) add('display_name',display_name); if(role && ['admin','editor','viewer','hr'].includes(role)) add('role',role); if(password){if(password.length<12)return res.status(400).json({error:'Password must be at least 12 characters.'});add('password_hash',await bcrypt.hash(password,12));} if(!fields.length)return res.status(400).json({error:'No valid changes.'}); vals.push(req.params.id); const r=await pool.query(`UPDATE users SET ${fields.join(',')},updated_at=NOW() WHERE id=$${vals.length} RETURNING id,username,display_name,role,active`,vals); await audit(req.user.id,'user_updated',null,null,{target_user_id:Number(req.params.id)});res.json({user:r.rows[0]}); });
 
 // Standard module access. HR users can only access their own HR records; other roles are permission-gated.
@@ -238,6 +251,9 @@ app.get('/api/assignments',auth,async(req,res)=>{const r=await pool.query('SELEC
 app.get('/api/records/:module/:id/comments',auth,async(req,res)=>{const r=await pool.query('SELECT c.*,u.display_name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.module=$1 AND c.record_id=$2 ORDER BY c.created_at',[req.params.module,req.params.id]);res.json({comments:r.rows});});
 app.post('/api/records/:module/:id/comments',auth,async(req,res)=>{const body=String(req.body?.body||'').trim();if(!body||body.length>3000)return res.status(400).json({error:'Comment must be between 1 and 3000 characters.'});const check=await pool.query('SELECT id,owner_user_id FROM records WHERE id=$1 AND module=$2',[req.params.id,req.params.module]);if(!check.rowCount)return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&req.user.role==='hr'&&Number(check.rows[0].owner_user_id)!==Number(req.user.id))return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&!['super_admin','admin','hr'].includes(req.user.role))return res.status(403).json({error:'No access.'});const r=await pool.query('INSERT INTO comments(module,record_id,user_id,body) VALUES($1,$2,$3,$4) RETURNING *',[req.params.module,req.params.id,req.user.id,body]);res.status(201).json({comment:r.rows[0]});});
 app.get('/api/audit',auth,requireAdmin,async(req,res)=>{const r=await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC');res.json({logs:r.rows});});
+app.get('/user-login/:username',(req,res)=>{
+  res.redirect('/?login_user='+encodeURIComponent(req.params.username));
+});
 app.get('/hr-share/:token',(_req,res)=>res.sendFile(path.join(__dirname,'public','share.html')));
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:'Unexpected server error.'});});

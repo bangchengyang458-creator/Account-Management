@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "private": true,
-  "description": "Workforce Account Center with custom team navigation, persistent payroll, login link dialogs and layout fixes",
+  "description": "Workforce Account Center with isolated employee login links, verified 2FA status and stable audit/payroll date columns",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
