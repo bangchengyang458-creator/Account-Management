@@ -81,6 +81,14 @@ function totpUri(secret,user){return `otpauth://totp/${encodeURIComponent('Workf
 
 
 app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1'); res.json({ok:true, database:'connected'}); } catch { res.status(503).json({ok:false}); } });
+app.get('/api/auth/login-info/:username',async(req,res)=>{
+  const r=await pool.query('SELECT role FROM users WHERE username=$1 AND active=TRUE',[String(req.params.username||'').trim()]);
+  if(!r.rowCount)return res.status(404).json({error:'Account not found.'});
+  const role=r.rows[0].role;
+  const names={super_admin:'Super Admin Account Center',admin:'Admin Account Center',hr:'HR Account Center',editor:'Editor Account Center',viewer:'Viewer Account Center'};
+  res.set('Cache-Control','no-store');
+  res.json({role,title:names[role]||'Workforce Account Center'});
+});
 app.post('/api/auth/login', async (req,res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({error:'Username and password are required.'});
