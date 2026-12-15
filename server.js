@@ -124,6 +124,21 @@ function totpUri(secret,user){return `otpauth://totp/${encodeURIComponent('Workf
 
 
 app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1'); res.json({ok:true, database:'connected'}); } catch { res.status(503).json({ok:false}); } });
+app.get('/api/auth/login-info-token/:token',async(req,res)=>{
+  try{
+    const payload=jwt.verify(String(req.params.token||''),JWT_SECRET);
+    if(payload.purpose!=='account_login_link'||!payload.user_id)throw new Error('Invalid account link');
+    const r=await pool.query('SELECT id,username,role,active FROM users WHERE id=$1',[payload.user_id]);
+    if(!r.rowCount||!r.rows[0].active)return res.status(404).json({error:'The linked account is unavailable or disabled.'});
+    const user=r.rows[0];
+    if(user.username!==payload.username)return res.status(401).json({error:'This account link no longer matches the account.'});
+    const names={super_admin:'Super Admin Account Center',admin:'Admin Account Center',hr:'HR Account Center',editor:'Editor Account Center',viewer:'Viewer Account Center'};
+    res.set('Cache-Control','no-store');
+    return res.json({id:user.id,username:user.username,role:user.role,title:names[user.role]||'Workforce Account Center'});
+  }catch(error){
+    return res.status(401).json({error:'This personal account link is invalid or has expired. Ask the administrator to generate a new link.'});
+  }
+});
 app.get('/api/auth/login-info/:username',async(req,res)=>{
   const r=await pool.query(`SELECT username,role FROM users WHERE lower(username)=lower($1) AND active=TRUE ORDER BY id LIMIT 1`,[String(req.params.username||'').trim()]);
   if(!r.rowCount)return res.status(404).json({error:'Account not found.'});
@@ -138,13 +153,26 @@ app.post('/api/auth/login', async (req,res) => {
     const { username, password } = req.body || {};
     const loginName=String(username||'').trim();
     if (!loginName || !password) return res.status(400).json({error:'Username and password are required.'});
-    const result = await pool.query(
-      `SELECT u.*,w.login_expires_at AS studio_login_expires_at
-       FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
-       WHERE u.active=TRUE AND (u.username=$1 OR lower(u.username)=lower($1))
-       ORDER BY CASE WHEN u.username=$1 THEN 0 ELSE 1 END,u.id LIMIT 1`,
-      [loginName]
-    );
+    let result;
+    if(req.body?.account_link_token){
+      const link=jwt.verify(String(req.body.account_link_token),JWT_SECRET);
+      if(link.purpose!=='account_login_link'||!link.user_id||String(link.username)!==loginName)
+        return res.status(401).json({error:'This personal link is not assigned to the entered account.'});
+      result=await pool.query(
+        `SELECT u.*,w.login_expires_at AS studio_login_expires_at
+         FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
+         WHERE u.id=$1 AND u.active=TRUE`,
+        [link.user_id]
+      );
+    }else{
+      result = await pool.query(
+        `SELECT u.*,w.login_expires_at AS studio_login_expires_at
+         FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
+         WHERE u.active=TRUE AND (u.username=$1 OR lower(u.username)=lower($1))
+         ORDER BY CASE WHEN u.username=$1 THEN 0 ELSE 1 END,u.id LIMIT 1`,
+        [loginName]
+      );
+    }
     const user = result.rows[0];
     if (!user || !(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({error:'Invalid username or password.'});
     if(user.role!=='super_admin'&&user.studio_login_expires_at&&new Date(user.studio_login_expires_at)<=new Date())
@@ -219,7 +247,7 @@ app.get('/api/studios',auth,async(req,res)=>{
       (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role='admin') AS admin_count
       FROM workspaces w JOIN users u ON u.id=w.owner_user_id JOIN plan_catalog p ON p.plan_key=w.plan_tier ORDER BY w.created_at DESC`),
     pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END"),
-    pool.query(`SELECT u.id,u.username,u.display_name,u.role,u.workspace_id,w.name AS studio_name
+    pool.query(`SELECT u.id,u.username,u.display_name,u.role,u.workspace_id,u.module_permissions,w.name AS studio_name,w.enabled_modules AS workspace_modules
       FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
       WHERE u.role IN ('admin','editor') AND u.active=TRUE
       ORDER BY CASE u.role WHEN 'admin' THEN 1 ELSE 2 END,u.display_name,u.username`)
@@ -318,10 +346,18 @@ app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,
   if(req.user.role!=='super_admin'&&Number(target.workspace_id)!==Number(req.user.workspace_id))return res.status(403).json({error:'You cannot generate a login link outside your studio.'});
   if(target.role==='super_admin'||(req.user.role!=='super_admin'&&target.role==='admin'))return res.status(403).json({error:'You cannot generate a login link for this administrator account.'});
   if(!target.active)return res.status(400).json({error:'This account is disabled. Enable it before generating a login link.'});
-  const baseUrl=`${req.protocol}://${req.get('host')}`.replace(/\/+$/,'');
-  const url=`${baseUrl}/user-login/${encodeURIComponent(String(target.username).trim())}`;
-  await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});
-  res.json({url,username:target.username});
+  // The signed link identifies one immutable user ID, not a potentially ambiguous username.
+  // It never bypasses password or 2FA authentication.
+  const loginToken=jwt.sign(
+    {purpose:'account_login_link',user_id:target.id,username:target.username,jti:crypto.randomBytes(12).toString('hex')},
+    JWT_SECRET,{expiresIn:'180d'}
+  );
+  const baseUrl=`https://${req.get('host')}`.replace(/\/+$/,'');
+  const url=`${baseUrl}/account-login/${encodeURIComponent(loginToken)}`;
+  try{await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});}
+  catch(auditError){console.error('Login link audit write failed:',auditError);}
+  res.set('Cache-Control','no-store');
+  res.json({url,username:target.username,role:target.role,user_id:target.id});
 });
 app.patch('/api/users/:id', auth, requireAdmin, requireModule('users',true), async (req,res)=>{
   const {active,role,display_name,password,module_permissions}=req.body||{};
@@ -495,6 +531,10 @@ app.post('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccess
 app.get('/api/audit',auth,requireModule('audit',false),async(req,res)=>{const r=req.user.role==='super_admin'?await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC'):await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE u.workspace_id=$1 ORDER BY a.created_at DESC',[req.user.workspace_id]);res.json({logs:r.rows});});
 app.get('/user-login/:username',(req,res)=>{
   res.redirect('/?login_user='+encodeURIComponent(req.params.username));
+});
+app.get('/account-login/:token',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.redirect('/?login_token='+encodeURIComponent(req.params.token));
 });
 app.get('/hr-share/:token',(_req,res)=>res.sendFile(path.join(__dirname,'public','share.html')));
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));

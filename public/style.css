@@ -789,3 +789,66 @@ body.login-branding-pending{background:#080b11}
 .permission-modal{width:min(900px,96vw)}
 @media(max-width:1000px){.studio-module-permissions .permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 @media(max-width:560px){.studio-module-permissions .permission-grid,.permission-editor-list{grid-template-columns:1fr!important}}
+
+/* V1.8.3: stable page and list scrolling across Super Admin modules. */
+@media(min-width:701px){
+  .main{
+    height:100vh!important;
+    min-height:0!important;
+    overflow-y:auto!important;
+    overflow-x:hidden!important;
+    overscroll-behavior-y:contain;
+    scrollbar-gutter:stable;
+  }
+  #content{min-height:0;overflow:visible}
+}
+.table-wrap{
+  max-height:min(65vh,760px)!important;
+  overflow-x:auto!important;
+  overflow-y:auto!important;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-gutter:stable;
+}
+.table-wrap table{min-width:100%;width:100%}
+.assignment-edit-panel{display:block!important}
+#assignForm label:first-child{
+  grid-column:1/-1!important;
+  min-width:0!important;
+}
+#assignForm #assignPlatform{
+  width:100%!important;
+  min-width:0!important;
+  white-space:nowrap!important;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#content:has(#assignmentRows) .table-wrap th:first-child,
+#content:has(#assignmentRows) .table-wrap td:first-child{
+  min-width:190px!important;
+  width:190px!important;
+  max-width:190px!important;
+  white-space:nowrap!important;
+  overflow-wrap:normal!important;
+  word-break:normal!important;
+}
+#content:has(#assignmentRows) .table-wrap td:first-child{overflow:hidden;text-overflow:ellipsis}
+.studio-level-heading{display:grid!important;grid-template-columns:minmax(220px,1fr) minmax(300px,560px) auto!important;align-items:end!important;gap:16px!important}
+.studio-account-inline{display:flex!important;flex-direction:column!important;gap:7px!important;min-width:0!important}
+.studio-account-inline select{width:100%!important;min-width:0!important}
+.account-permission-panel{margin-top:16px}
+.permission-grid-account{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+.account-permission-item{display:grid!important;grid-template-columns:minmax(0,1fr) 66px 66px!important;align-items:center!important;gap:8px!important}
+.account-permission-item>span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.account-permission-name{min-width:0;white-space:normal!important}
+@media(max-width:900px){
+  .studio-level-heading{grid-template-columns:1fr!important}
+  .permission-grid-account{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@media(max-width:560px){
+  .permission-grid-account{grid-template-columns:1fr!important}
+}
+@media(max-width:700px){
+  .main{height:auto!important;overflow:visible!important}
+  .table-wrap{max-height:65vh!important}
+}
