@@ -218,8 +218,9 @@ app.post('/api/auth/login', async (req,res) => {
         console.error('Login workspace metadata lookup failed:',metadataError);
       }
     }
-    if(user.role!=='super_admin'&&studioLoginExpiresAt&&new Date(studioLoginExpiresAt)<=new Date())
-      return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
+    // Do not reject an expired workspace before issuing a session. The session is
+    // restricted by auth middleware to /auth/access-status until Super Admin renews it.
+    // This lets an expired Admin / Editor remain connected and recover automatically.
     if(user.totp_enabled){
       const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});
       return res.json({requires_2fa:true,challenge_token:challenge});
@@ -243,11 +244,8 @@ app.get('/api/auth/access-status',auth,async(req,res)=>{
   if(!fresh.rowCount)return res.status(401).json({error:'Account disabled.'});
   const user={...safeUser(fresh.rows[0]),workspace_modules:req.user.workspace_modules,plan_tier:req.user.plan_tier,billing_cycle:req.user.billing_cycle,login_expires_at:req.user.login_expires_at,telegram_contact:req.user.telegram_contact};
   const expired=req.user.role!=='super_admin'&&!!req.user.login_expires_at&&new Date(req.user.login_expires_at)<=new Date();
-  let plans=[];
-  if(expired){
-    const p=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
-    plans=p.rows;
-  }
+  const catalog=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+  const plans=catalog.rows;
   res.set('Cache-Control','no-store');
   res.json({user,expired,plans,telegram_contact:req.user.telegram_contact||'',error:expired?'This studio login has expired. Choose an upgrade plan to renew access.':null,code:expired?'STUDIO_EXPIRED':null,quota:expired?{used:0,limit:0,kind:'account',plan_tier:req.user.plan_tier}:null});
 });

@@ -15,7 +15,7 @@ function applyPrefs(){document.body.classList.toggle('light-theme',theme==='ligh
 function refreshPlatformPicker(){const wrap=$('#platformPickerWrap'),sel=$('#platformPicker');if(!wrap||!sel)return;const enabled=['hr','finding','chatting'].includes(current);wrap.classList.toggle('hidden',!enabled);if(!enabled)return;const vals=[...new Set(records.map(r=>canonicalPlatform(r.data?.platform_nickname)).filter(Boolean))].sort();sel.innerHTML=`<option value=''>${language==='zh'?'全部平台':'All platforms'}</option>`+vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');if(vals.includes(selectedPlatform))sel.value=selectedPlatform;else{selectedPlatform='';sel.value='';}}
 
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2800)}
-async function api(url,opts={}){const isolatedToken=sessionStorage.getItem('hram-isolated-session');const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json',...(isolatedToken?{Authorization:'Bearer '+isolatedToken}:{}),...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok){if((d.code==='STUDIO_EXPIRED'||d.upgrade_required)&&!upgradeModalOpen)showUpgradeModal(d);const e=Error(d.error||'Request failed');e.data=d;throw e;}return d}
+async function api(url,opts={}){const isolatedToken=sessionStorage.getItem('hram-isolated-session');const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json',...(isolatedToken?{Authorization:'Bearer '+isolatedToken}:{}),...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok){if(d.upgrade_required&&!upgradeModalOpen)showUpgradeModal(d);const e=Error(d.error||'Request failed');e.data=d;throw e;}return d}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function hasModuleAccess(module,write=false){if(me?.role==='super_admin')return true;if(me?.role==='hr')return module==='hr'&&(Array.isArray(me?.workspace_modules)?me.workspace_modules:[]).includes('hr');const key=String(module||'').startsWith('team_')?'chatting':module;const enabled=Array.isArray(me?.workspace_modules)?me.workspace_modules:[];const p=me?.module_permissions?.[key];return enabled.includes(key)&&!!p?.view&&(!write||p?.edit===true);}
 function nav(){const allowed=modules.filter(([k])=>(k==='studios'?me.role==='super_admin':true)&&(k!=='shares'||me.role==='super_admin')&&(k!=='users'||hasModuleAccess('users'))&&(k!=='audit'||hasModuleAccess('audit'))&&(k!=='payroll'||hasModuleAccess('payroll'))&&(k!=='assignments'||hasModuleAccess('assignments'))&&(k!=='search'||hasModuleAccess('search'))&&(labels[k]===undefined||hasModuleAccess(k))&&(me.role!=='hr'||k==='hr'));const custom=allowed.filter(([k])=>k.startsWith('team_'));const ordered=allowed.filter(([k])=>!k.startsWith('team_'));const chatAt=ordered.findIndex(([k])=>k==='chatting');if(chatAt>=0)ordered.splice(chatAt+1,0,...custom);$('#nav').innerHTML=ordered.map(([k,n,i])=>`<button data-page="${k}" class="${current===k?'active':''}"><span class="ico">${i}</span>${n}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.page));$('#who').innerHTML=`${esc(me.display_name)}<small>${esc(me.role.replace('_',' ').toUpperCase())}</small>`;$('#rolePill').textContent=me.role.replace('_',' ').toUpperCase()}
@@ -471,11 +471,23 @@ async function studiosPage(selectedAccountId=null){
       };
       if(!Object.keys(permissions).some(k=>k!=='_features')){toast('Select at least one module permission.');return;}
       try{
+        const fd=new FormData(form);
+        const studioBody={
+          name:fd.get('name'),
+          plan_tier:fd.get('plan_tier'),
+          billing_cycle:fd.get('billing_cycle'),
+          telegram_contact:fd.get('telegram_contact')
+        };
+        if(fd.get('validity')!=='keep')studioBody.validity=fd.get('validity');
+        // Persist studio access first so the selected validity is applied before
+        // the UI reports that all account permissions and access have been saved.
+        await api('/studios/'+form.dataset.studio,{method:'PATCH',body:JSON.stringify(studioBody)});
         const updated=await api('/users/'+account.id,{method:'PATCH',body:JSON.stringify({module_permissions:permissions})});
         account.module_permissions=updated.user?.module_permissions||permissions;
         const studioNow=studios.find(x=>String(x.id)===String(form.dataset.studio));
         if(studioNow)studioNow.enabled_modules=Object.keys(permissions).filter(k=>k!=='_features'&&(permissions[k].view||permissions[k].edit));
-        toast('Account permissions saved and workspace modules synchronized');
+        toast('Account permissions and administrator access updated');
+        studiosPage(account.id);
       }catch(err){toast(err.message);}
     });
   };
