@@ -975,3 +975,11 @@ body.login-branding-pending{background:#080b11}
   white-space:nowrap;
 }
 #accountWorkspaceField small{display:block;margin-top:7px;line-height:1.5}
+
+/* V1.8.9: plan badge artwork and actionable Telegram upgrade contact. */
+.upgrade-plan-card{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.upgrade-plan-card .tier-badge{display:block;width:100%;height:132px;object-fit:contain;object-position:center;margin:0 auto 2px}
+.upgrade-plan-card .tier-name{margin-top:0}
+.upgrade-contact-action{display:flex;align-items:center;gap:10px;margin-top:12px}
+.upgrade-contact-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:40px}
+@media(max-width:700px){.upgrade-plan-card .tier-badge{height:118px}}

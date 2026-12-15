@@ -95,8 +95,16 @@ function auth(req,res,next) {
         console.error('Workspace metadata lookup failed; retaining authenticated session:',metadataError);
       }
     }
-    if(row.role!=='super_admin'&&workspace?.login_expires_at&&new Date(workspace.login_expires_at)<=new Date())
-      return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
+    if(row.role!=='super_admin'&&workspace?.login_expires_at&&new Date(workspace.login_expires_at)<=new Date()){
+      const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+      return res.status(403).json({
+        error:'This studio login has expired. Choose an upgrade plan to renew access.',
+        code:'STUDIO_EXPIRED',
+        telegram_contact:workspace.telegram_contact||'',
+        quota:{used:0,limit:0,kind:'account',plan_tier:workspace.plan_tier},
+        plans:plans.rows
+      });
+    }
     req.user={
       ...payload,role:row.role,username:row.username,active:row.active,workspace_id:row.workspace_id||null,
       module_permissions:row.module_permissions||{},

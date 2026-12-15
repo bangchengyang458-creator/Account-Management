@@ -1,4 +1,4 @@
-const $=s=>document.querySelector(s);let me=null,current='dashboard',records=[],users=[],loginChallenge=null,selectedPlatform='';
+const $=s=>document.querySelector(s);let me=null,current='dashboard',records=[],users=[],loginChallenge=null,selectedPlatform='',upgradeModalOpen=false;
 const modules=[['dashboard','Dashboard','◈'],['hr','HR Management','♙'],['payroll','Payroll / 工资表','＄'],['finding','Finding/资源部','⌕'],['chatting','Chatting/推广部','▤'],['resources','Resources/资源库','▦'],['work_numbers','Work Numbers','▣'],['devices','Device Lookup','⌕'],['country','Country Database','◎'],['holidays','Holiday Table','▧'],['search','Global Search','⌕'],['assignments','Account Assignment','⇄'],['shares','HR Sharing','↗'],['studios','Level Management','✦'],['users','User Management','♧'],['audit','Audit Logs','≡'],['account','My Account Security','⛨']];
 const defs={hr:[['name','Name'],['platform_nickname','Platform Nickname'],['join_date','Join Date','date'],['nickname','Nickname'],['position','Position'],['employee_id','Employee ID'],['recruitment_count','Recruitment Count','number'],['effective','Effective Count','number'],['cancel','Cancel Count','number'],['email_account','Gmail / Outlook'],['software','Software (TG, TikTok, etc.)'],['software_usernames','Software usernames','textarea'],['account_password','Account password','password'],['hr_email','HR Email']],finding:[['platform_nickname','Platform Nickname'],['nickname','Nickname'],['employee_id','ID'],['effective','Effective','number'],['cancel','Cancel','number'],['bonus','Bonus','number'],['software','Software'],['tg_phone','TG phone'],['tg_username','TG username'],['ig_account','IG account'],['whatsapp_account','WS account'],['tiktok_username','TK username'],['helloworld_account','HelloWorld account'],['hellogpt_account','HelloGPT account'],['finding_email','Finding email'],['recovered_accounts','Recovered accounts','textarea']],chatting:[['platform_nickname','Platform Nickname'],['nickname','Nickname'],['employee_id','ID'],['software','Software'],['tg_usernames','TG username','textarea'],['tg_phones','TG phone','textarea'],['ig_account','IG account','textarea'],['whatsapp_accounts','WS accounts','textarea'],['chatting_email','Chatting email']],resources:[['platform_nickname','Platform Nickname'],['country','Country'],['software','Software'],['phone','TG phone'],['username','TG username'],['whatsapp_phone','WhatsApp phone'],['notes','Notes','textarea']],work_numbers:[['platform_nickname','Platform Nickname'],['category','Category'],['phone','TG phone'],['username','Username'],['whatsapp_phone','WS number'],['verification_code','Verification code'],['device','Device model'],['status','Normal status','status'],['usage_status','Usage status','usage'],['assigned_to','Assigned to'],['notes','Notes','textarea']],devices:[['device_model','Device model'],['phone','Full phone number'],['phone_suffix','Phone suffix'],['software','Bound software'],['username','Bound username'],['assigned_to','Current user'],['status','Status','device_status']],country:[['rank','Rank','number'],['country','Country'],['wealth_level','Wealth level'],['crypto_rating','Crypto adoption rating'],['wallets','Common crypto and wallets','textarea'],['annual_salary_usd','Forestry worker annual salary USD'],['monthly_salary_usd','Forestry worker monthly salary USD'],['age_structure','Age structure'],['notes','Notes','textarea']],holidays:[['month','Month'],['date','2026 Date','date'],['english_name','English holiday name'],['chinese_name','Chinese name'],['activities','Main activities','textarea']]};
 const labels={hr:'HR Management',finding:'Finding/资源部',chatting:'Chatting/推广部',resources:'Resources/资源库',work_numbers:'Work Numbers',devices:'Device Lookup',country:'Country Database',holidays:'Holiday Table'};
@@ -15,10 +15,35 @@ function applyPrefs(){document.body.classList.toggle('light-theme',theme==='ligh
 function refreshPlatformPicker(){const wrap=$('#platformPickerWrap'),sel=$('#platformPicker');if(!wrap||!sel)return;const enabled=['hr','finding','chatting'].includes(current);wrap.classList.toggle('hidden',!enabled);if(!enabled)return;const vals=[...new Set(records.map(r=>canonicalPlatform(r.data?.platform_nickname)).filter(Boolean))].sort();sel.innerHTML=`<option value=''>${language==='zh'?'全部平台':'All platforms'}</option>`+vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');if(vals.includes(selectedPlatform))sel.value=selectedPlatform;else{selectedPlatform='';sel.value='';}}
 
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2800)}
-async function api(url,opts={}){const isolatedToken=sessionStorage.getItem('hram-isolated-session');const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json',...(isolatedToken?{Authorization:'Bearer '+isolatedToken}:{}),...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok){const e=Error(d.error||'Request failed');e.data=d;throw e;}return d}
+async function api(url,opts={}){const isolatedToken=sessionStorage.getItem('hram-isolated-session');const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json',...(isolatedToken?{Authorization:'Bearer '+isolatedToken}:{}),...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok){if(d.code==='STUDIO_EXPIRED'&&!upgradeModalOpen)showUpgradeModal(d);const e=Error(d.error||'Request failed');e.data=d;throw e;}return d}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function hasModuleAccess(module,write=false){if(me?.role==='super_admin')return true;if(me?.role==='hr')return module==='hr'&&(Array.isArray(me?.workspace_modules)?me.workspace_modules:[]).includes('hr');const key=String(module||'').startsWith('team_')?'chatting':module;const enabled=Array.isArray(me?.workspace_modules)?me.workspace_modules:[];const p=me?.module_permissions?.[key];return enabled.includes(key)&&!!p?.view&&(!write||p?.edit===true);}
 function nav(){const allowed=modules.filter(([k])=>(k==='studios'?me.role==='super_admin':true)&&(k!=='shares'||me.role==='super_admin')&&(k!=='users'||hasModuleAccess('users'))&&(k!=='audit'||hasModuleAccess('audit'))&&(k!=='payroll'||hasModuleAccess('payroll'))&&(k!=='assignments'||hasModuleAccess('assignments'))&&(k!=='search'||hasModuleAccess('search'))&&(labels[k]===undefined||hasModuleAccess(k))&&(me.role!=='hr'||k==='hr'));const custom=allowed.filter(([k])=>k.startsWith('team_'));const ordered=allowed.filter(([k])=>!k.startsWith('team_'));const chatAt=ordered.findIndex(([k])=>k==='chatting');if(chatAt>=0)ordered.splice(chatAt+1,0,...custom);$('#nav').innerHTML=ordered.map(([k,n,i])=>`<button data-page="${k}" class="${current===k?'active':''}"><span class="ico">${i}</span>${n}</button>`).join('');$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.page));$('#who').innerHTML=`${esc(me.display_name)}<small>${esc(me.role.replace('_',' ').toUpperCase())}</small>`;$('#rolePill').textContent=me.role.replace('_',' ').toUpperCase()}
+async function syncCurrentPermissions(){
+  if(!me||sessionStorage.getItem('hram-isolated-session'))return;
+  try{
+    const latest=(await api('/auth/me')).user;
+    const before=JSON.stringify({role:me.role,module_permissions:me.module_permissions,workspace_modules:me.workspace_modules,active:me.active});
+    const after=JSON.stringify({role:latest.role,module_permissions:latest.module_permissions,workspace_modules:latest.workspace_modules,active:latest.active});
+    if(before!==after){
+      me=latest;
+      nav();
+      if(current!=='dashboard'&&!$('#nav').querySelector(`[data-page="${current}"]`))go('dashboard');
+      toast('Your workspace permissions have been updated.');
+    }else{
+      me=latest;
+    }
+  }catch(err){
+    if(err?.data?.code==='STUDIO_EXPIRED')return;
+    console.warn('Permission sync check failed:',err);
+  }
+}
+function startPermissionSync(){
+  if(window.__hramPermissionSyncStarted)return;
+  window.__hramPermissionSyncStarted=true;
+  window.setInterval(syncCurrentPermissions,5000);
+  window.addEventListener('focus',syncCurrentPermissions);
+}
 async function start(){
   applyPrefs();
   if(isolatedLoginMode&&!sessionStorage.getItem('hram-isolated-session')){$('#login').classList.remove('hidden');$('#app').classList.add('hidden');return;}
@@ -33,7 +58,7 @@ async function start(){
         (td.teams||[]).forEach(t=>{const key='team_'+t.id;if(!modules.some(x=>x[0]===key)){modules.splice(modules.length-4,0,[key,t.name,'▤']);labels[key]=t.name;defs[key]=defs.chatting;}});
       }catch(teamError){console.warn('Optional team navigation could not be loaded; sign-in remains valid.',teamError);}
     }
-    $('#login').classList.add('hidden');$('#app').classList.remove('hidden');nav();go(me.role==='hr'?'hr':'dashboard');
+    $('#login').classList.add('hidden');$('#app').classList.remove('hidden');nav();go(me.role==='hr'?'hr':'dashboard');startPermissionSync();
   }catch(err){
     const hadIsolatedToken=!!sessionStorage.getItem('hram-isolated-session');
     if(hadIsolatedToken)sessionStorage.removeItem('hram-isolated-session');
@@ -442,12 +467,16 @@ async function studiosPage(selectedAccountId=null){
 
 function showUpgradeModal(data={}){
   const plans=data.plans||[];const m=document.createElement('div');m.className='modal-backdrop upgrade-backdrop';
-  const contact=data.telegram_contact||'Contact your platform administrator';
+  const contactRaw=String(data.telegram_contact||'').trim();
+  const contactHandle=contactRaw.replace(/^https?:\/\/(?:www\.)?t\.me\//i,'').replace(/^@/,'').split(/[/?#]/)[0];
+  const contactHref=/^[A-Za-z0-9_]{5,32}$/.test(contactHandle)?`https://t.me/${contactHandle}`:'';
+
   const quotaText=data.quota?`Current usage: ${data.quota.used}/${data.quota.limit} ${data.quota.kind} account(s) on ${data.quota.plan_tier}.`:'';
   let selectedPlan=plans[0]?.plan_key||'starter',selectedCycle='monthly';
   const priceFor=p=>selectedCycle==='monthly'?p.monthly_price:selectedCycle==='yearly'?p.yearly_price:p.lifetime_price;
   const render=()=>{
     const cards=plans.map(p=>`<button type="button" class="upgrade-plan-card tier-${p.plan_key} ${p.plan_key===selectedPlan?'selected':''}" data-plan="${p.plan_key}">
+      <img class="tier-badge" src="/images/${p.plan_key}-badge.png" alt="${esc(p.plan_name)} plan badge">
       <div class="tier-name">${esc(p.plan_name)}</div>
       <div class="tier-price">$${moneyField(priceFor(p))}<small>${selectedCycle==='lifetime'?' / one-time':' / '+(selectedCycle==='monthly'?'month':'year')} · USDT</small></div>
       <div class="tier-limits"><span>Employee logins <b>${p.employee_limit}</b></span><span>Administrator accounts <b>${p.admin_limit}</b></span></div>
@@ -463,8 +492,10 @@ function showUpgradeModal(data={}){
   m.innerHTML=`<div class="modal upgrade-modal"><div class="section-head"><div><h2>Upgrade Your Plan</h2><p class="muted-note">${esc(data.error||'Your current plan has reached its account limit.')} ${esc(quotaText)}</p></div><button type="button" class="btn" id="closeUpgrade">×</button></div>
     <div class="billing-cycle-picker"><button type="button" data-cycle="monthly" class="active">Monthly Plan</button><button type="button" data-cycle="yearly">Yearly Plan</button><button type="button" data-cycle="lifetime">Lifetime License</button></div>
     <div class="upgrade-plan-grid"></div>
-    <div class="upgrade-contact"><b>Selected plan: <span id="upgradeSelection">Starter · Monthly</span></b><p>Upgrade contact: ${esc(contact)}</p></div></div>`;
-  document.body.append(m);$('#closeUpgrade').onclick=()=>m.remove();m.addEventListener('click',e=>{if(e.target===m)m.remove()});
+    <div class="upgrade-contact"><b>Selected plan: <span id="upgradeSelection">Starter · Monthly</span></b><div class="upgrade-contact-action">${contactHref?`<a class="btn primary upgrade-contact-link" href="${contactHref}" target="_blank" rel="noopener noreferrer">Contact on Telegram</a>`:`<span class="muted-note">Please contact your platform administrator to renew this workspace.</span>`}</div></div></div>`;
+  document.body.append(m);upgradeModalOpen=true;
+  const closeUpgrade=()=>{m.remove();upgradeModalOpen=false;};
+  $('#closeUpgrade').onclick=closeUpgrade;m.addEventListener('click',e=>{if(e.target===m)closeUpgrade()});
   m.querySelectorAll('[data-cycle]').forEach(b=>b.onclick=()=>{selectedCycle=b.dataset.cycle;render();});
   render();
 }
