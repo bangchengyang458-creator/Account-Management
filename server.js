@@ -340,24 +340,20 @@ app.get('/api/users', auth, requireModule('users',false), async (req,res)=>{
 });
 app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,res)=>{
   if(!['super_admin','admin'].includes(req.user.role))return res.status(403).json({error:'Administrator permission required.'});
-  const r=await pool.query('SELECT id,username,role,active,workspace_id FROM users WHERE id=$1',[req.params.id]);
+  const r=await pool.query('SELECT id,username,display_name,role,active,workspace_id FROM users WHERE id=$1',[req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'User not found.'});
   const target=r.rows[0];
   if(req.user.role!=='super_admin'&&Number(target.workspace_id)!==Number(req.user.workspace_id))return res.status(403).json({error:'You cannot generate a login link outside your studio.'});
   if(target.role==='super_admin'||(req.user.role!=='super_admin'&&target.role==='admin'))return res.status(403).json({error:'You cannot generate a login link for this administrator account.'});
   if(!target.active)return res.status(400).json({error:'This account is disabled. Enable it before generating a login link.'});
-  // The signed link identifies one immutable user ID, not a potentially ambiguous username.
-  // It never bypasses password or 2FA authentication.
-  const loginToken=jwt.sign(
-    {purpose:'account_login_link',user_id:target.id,username:target.username,jti:crypto.randomBytes(12).toString('hex')},
-    JWT_SECRET,{expiresIn:'180d'}
-  );
+  // Each account receives its own readable URL. The unique username resolves to
+  // exactly one account; sign-in still requires that account's password and 2FA.
   const baseUrl=`https://${req.get('host')}`.replace(/\/+$/,'');
-  const url=`${baseUrl}/account-login/${encodeURIComponent(loginToken)}`;
+  const url=`${baseUrl}/user-login/${encodeURIComponent(String(target.username).trim())}`;
   try{await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});}
   catch(auditError){console.error('Login link audit write failed:',auditError);}
   res.set('Cache-Control','no-store');
-  res.json({url,username:target.username,role:target.role,user_id:target.id});
+  res.json({url,username:target.username,display_name:target.display_name,role:target.role,user_id:target.id});
 });
 app.patch('/api/users/:id', auth, requireAdmin, requireModule('users',true), async (req,res)=>{
   const {active,role,display_name,password,module_permissions}=req.body||{};

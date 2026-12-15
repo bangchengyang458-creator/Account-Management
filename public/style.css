@@ -852,3 +852,53 @@ body.login-branding-pending{background:#080b11}
   .main{height:auto!important;overflow:visible!important}
   .table-wrap{max-height:65vh!important}
 }
+
+/* V1.8.4: independent vertical scrolling for all Super Admin data lists.
+   Higher specificity intentionally overrides legacy V1.7.x overflow-y:visible rules. */
+#content .table-wrap,
+#content .audit-log-wrap,
+#content .payroll-table,
+#content .issued-share-wrap,
+#content .user-management-wrap,
+#content .share-record-wrap{
+  box-sizing:border-box!important;
+  max-height:calc(100vh - 290px)!important;
+  overflow-x:auto!important;
+  overflow-y:auto!important;
+  overscroll-behavior:contain!important;
+  -webkit-overflow-scrolling:touch!important;
+  scrollbar-gutter:stable;
+  position:relative;
+}
+#content .table-wrap table,
+#content .audit-log-wrap table,
+#content .payroll-table table,
+#content .issued-share-wrap table,
+#content .user-management-wrap table,
+#content .share-record-wrap table{
+  min-width:100%;
+}
+#content .table-wrap::-webkit-scrollbar,
+#content .audit-log-wrap::-webkit-scrollbar,
+#content .payroll-table::-webkit-scrollbar,
+#content .issued-share-wrap::-webkit-scrollbar,
+#content .user-management-wrap::-webkit-scrollbar,
+#content .share-record-wrap::-webkit-scrollbar{width:11px;height:11px}
+#content .table-wrap::-webkit-scrollbar-thumb,
+#content .audit-log-wrap::-webkit-scrollbar-thumb,
+#content .payroll-table::-webkit-scrollbar-thumb,
+#content .issued-share-wrap::-webkit-scrollbar-thumb,
+#content .user-management-wrap::-webkit-scrollbar-thumb,
+#content .share-record-wrap::-webkit-scrollbar-thumb{
+  background:linear-gradient(180deg,#c9aa60,#80622d);
+  border:2px solid #111a26;border-radius:10px;min-height:28px;
+}
+.studio-card-head{display:grid!important;grid-template-columns:minmax(180px,1fr) minmax(280px,520px) auto!important;align-items:center!important;gap:16px!important}
+.studio-card-head .studio-account-inline{display:flex!important;flex-direction:column!important;gap:6px!important;min-width:0!important;margin:0!important}
+.studio-card-head .studio-account-inline select{width:100%!important;min-width:0!important}
+.studio-card-head .studio-account-inline select,
+.studio-fields input[readonly]{border-color:#a98743!important}
+.studio-fields input[readonly]{cursor:default!important}
+.account-permission-panel{margin-top:10px}
+@media(max-width:900px){.studio-card-head{grid-template-columns:1fr!important}.studio-card-head>span.badge{justify-self:start}}
+@media(max-width:700px){#content .table-wrap,#content .audit-log-wrap,#content .payroll-table,#content .issued-share-wrap,#content .user-management-wrap,#content .share-record-wrap{max-height:65vh!important}}

@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "private": true,
-  "description": "Workforce Account Center with account-bound login links, synchronized studio permissions and reliable scrolling",
+  "description": "Workforce Account Center with embedded studio account selection, independent list scrolling and personal account login URLs",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -334,75 +334,80 @@ async function studiosPage(selectedAccountId=null){
     <label>Employee logins<input type="number" min="1" step="1" name="${p.plan_key}_employees" value="${p.employee_limit}"></label>
     <label>Administrator accounts<input type="number" min="1" step="1" name="${p.plan_key}_admins" value="${p.admin_limit}"></label>
     </div></div>`).join('');
+  const permissionMarkup=(account,studio)=>{
+    if(!account)return '<p class="muted-note">No active Admin or Editor account is linked to this studio.</p>';
+    const enabled=(studio.enabled_modules||[]).filter(k=>modulesList.includes(k));
+    const perms=account.module_permissions||{};
+    return `<div class="studio-module-permissions account-permission-panel"><b>账号权限 · ${esc(account.display_name||account.username)} (@${esc(account.username)})</b><p class="muted-note">View controls module visibility; Edit allows changes. These permissions are saved to the selected account.</p><div class="permission-grid permission-grid-account">${enabled.map(k=>{const p=perms[k]||{};return `<label class="account-permission-item" data-account-permission="${esc(k)}"><span class="account-permission-name">${esc(modulePermissionNames[k]||k)}</span><span><input type="checkbox" data-account-view="${esc(k)}" ${p.view?'checked':''}> View</span><span><input type="checkbox" data-account-edit="${esc(k)}" ${p.edit?'checked':''} ${p.view?'':'disabled'}> Edit</span></label>`}).join('')||'<p class="muted-note">No enabled workspace modules are available.</p>'}</div><div class="action-row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn primary small-btn" data-save-account-permissions="${account.id}">Save account permissions</button></div></div>`;
+  };
   c.innerHTML=`<div class="panel"><div class="section-head"><h3>Plan Levels & Pricing</h3><span class="badge green">Super Admin only</span></div>
     <p class="muted-note">Set monthly, yearly and lifetime prices, plus the maximum number of employee logins and administrator accounts for each studio plan.</p>
     <form id="planCatalogForm"><div class="studio-plan-grid">${planCards}</div><div class="action-row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary">Save plan pricing & limits</button></div></form></div>
-    <div class="section-head studio-level-heading"><div><h3>Level Management</h3><span class="muted-note" id="studioAccountSummary">Select an administrator or Editor account</span></div><label class="studio-account-inline">管理员 / Editor 账号<select id="studioAccountPicker"><option value="">选择已创建的 Admin / Editor 账号</option>${accounts.map(a=>`<option value="${a.id}" data-workspace="${a.workspace_id||''}">${esc(a.role==='admin'?'Admin':'Editor')} · ${esc(a.display_name||a.username)} (@${esc(a.username)})${a.studio_name?' · '+esc(a.studio_name):' · 未关联工作室'}</option>`).join('')}</select></label><span class="muted-note" id="studioMatchCount">${studios.length} studio account(s)</span></div>
-    <div class="studio-list">${studios.map(s=>`<form class="panel studio-config" data-studio="${s.id}" data-studio-workspace="${s.id}">
-      <div class="section-head"><div><h3>${esc(s.name)}</h3><p class="muted-note">${esc(s.admin_name)} · @${esc(s.admin_username)}</p></div><span class="badge ${s.login_expires_at&&new Date(s.login_expires_at)<=new Date()?'red':'green'}">${s.login_expires_at?(new Date(s.login_expires_at)<=new Date()?'Expired':'Login active'):'No expiry'}</span></div>
+    <div class="section-head"><h3>Level Management</h3><span class="muted-note">${studios.length} studio account(s)</span></div>
+    <div class="studio-list">${studios.map(s=>{
+      const studioAccounts=accounts.filter(a=>String(a.workspace_id)===String(s.id));
+      const selected=studioAccounts.find(a=>String(a.id)===String(selectedAccountId))||studioAccounts[0]||null;
+      return `<form class="panel studio-config" data-studio="${s.id}">
+      <div class="section-head studio-card-head"><div><h3>${esc(s.name)}</h3><p class="muted-note">${esc(s.admin_name)} · @${esc(s.admin_username)}</p></div><label class="studio-account-inline">账号<select data-studio-account-select="${s.id}">${studioAccounts.map(a=>`<option value="${a.id}" ${selected&&String(a.id)===String(selected.id)?'selected':''}>${esc(a.display_name||a.username)} (@${esc(a.username)}) · ${a.role==='admin'?'Admin':'Editor'}</option>`).join('')||'<option value="">No active account</option>'}</select></label><span class="badge ${s.login_expires_at&&new Date(s.login_expires_at)<=new Date()?'red':'green'}">${s.login_expires_at?(new Date(s.login_expires_at)<=new Date()?'Expired':'Login active'):'No expiry'}</span></div>
       <div class="studio-stats"><span>Employees: <b>${s.employee_count}/${s.employee_limit}</b></span><span>Administrators: <b>${s.admin_count}/${s.admin_limit}</b></span><span>Login expiry: <b>${s.login_expires_at?new Date(s.login_expires_at).toLocaleString():'No expiry'}</b></span></div>
       <div class="form-grid studio-fields">
-        <label>Studio name<input name="name" value="${esc(s.name)}" maxlength="120"></label>
+        <label>账号<input type="text" value="${esc(selected?`${selected.display_name||selected.username} (@${selected.username})`:'No account linked')}" data-studio-account-display="${s.id}" readonly></label>
+        <input type="hidden" name="name" value="${esc(s.name)}">
         <label>Plan level<select name="plan_tier"><option value="starter" ${s.plan_tier==='starter'?'selected':''}>Starter</option><option value="professional" ${s.plan_tier==='professional'?'selected':''}>Professional</option><option value="business" ${s.plan_tier==='business'?'selected':''}>Business</option></select></label>
         <label>Billing type<select name="billing_cycle"><option value="monthly" ${s.billing_cycle==='monthly'?'selected':''}>Monthly</option><option value="yearly" ${s.billing_cycle==='yearly'?'selected':''}>Yearly</option><option value="lifetime" ${s.billing_cycle==='lifetime'?'selected':''}>Lifetime</option></select></label>
         <label>Administrator login validity<select name="validity"><option value="keep">Keep current expiry</option><option value="10s">10 seconds (testing)</option><option value="1d">1 day</option><option value="7d">7 days</option><option value="1m">1 month</option><option value="3m">3 months</option><option value="6m">6 months</option><option value="1y">1 year</option><option value="lifetime">Lifetime / no expiry</option></select></label>
         <label class="wide">Upgrade contact Telegram account<input name="telegram_contact" value="${esc(s.telegram_contact||'')}" placeholder="@your_support_account"></label>
       </div>
+      <div data-permissions-for="${s.id}">${permissionMarkup(selected,s)}</div>
       <div class="studio-module-permissions"><b>Enabled workspace modules (Dashboard is excluded)</b><div class="permission-grid">${modulesList.map(k=>`<label><input type="checkbox" name="enabled_modules" value="${k}" ${(s.enabled_modules||[]).includes(k)?'checked':''}> <span>${esc(modulePermissionNames[k]||k)}</span></label>`).join('')}</div></div>
-      <div class="selected-account-permissions" data-permissions-for="${s.id}"><p class="muted-note">Select an Admin or Editor account above to load its individual permissions.</p></div>
       <div class="action-row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary">Save studio settings</button></div>
-    </form>`).join('')||'<div class="panel empty">No studios have been created yet. Create an administrator account to create the first studio.</div>'}</div>`;
-  $('#planCatalogForm').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const list=plans.map(p=>({plan_key:p.plan_key,monthly_price:fd.get(p.plan_key+'_monthly'),yearly_price:fd.get(p.plan_key+'_yearly'),lifetime_price:fd.get(p.plan_key+'_lifetime'),employee_limit:fd.get(p.plan_key+'_employees'),admin_limit:fd.get(p.plan_key+'_admins')}));try{await api('/plans',{method:'PATCH',body:JSON.stringify({plans:list})});toast('Plan prices and limits saved');studiosPage()}catch(err){toast(err.message)}};
-  c.querySelectorAll('[data-studio]').forEach(form=>form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form);const body={name:fd.get('name'),plan_tier:fd.get('plan_tier'),billing_cycle:fd.get('billing_cycle'),telegram_contact:fd.get('telegram_contact'),enabled_modules:fd.getAll('enabled_modules')};if(fd.get('validity')!=='keep')body.validity=fd.get('validity');try{await api('/studios/'+form.dataset.studio,{method:'PATCH',body:JSON.stringify(body)});toast('Studio settings updated and synchronized');studiosPage(Number($('#studioAccountPicker')?.value)||null)}catch(err){toast(err.message)}});
-  const accountPicker=$('#studioAccountPicker');
-  const renderSelectedAccount=()=>{
-    const account=accounts.find(a=>String(a.id)===String(accountPicker?.value||''));
-    const summary=$('#studioAccountSummary'),count=$('#studioMatchCount');
-    c.querySelectorAll('[data-studio]').forEach(card=>card.classList.add('hidden'));
-    c.querySelectorAll('[data-permissions-for]').forEach(box=>box.innerHTML='<p class="muted-note">Select an Admin or Editor account above to load its individual permissions.</p>');
-    if(!account){
-      if(summary)summary.textContent='Select an administrator or Editor account';
-      if(count)count.textContent=`${studios.length} studio account(s)`;
-      c.querySelectorAll('[data-studio]').forEach(card=>card.classList.remove('hidden'));
-      return;
-    }
-    if(summary)summary.textContent=`Selected: ${account.role.toUpperCase()} · ${account.display_name||account.username} (@${account.username}) · Studio: ${account.studio_name||'Not linked'}`;
-    const matching=studios.filter(s=>String(s.id)===String(account.workspace_id));
-    if(count)count.textContent=`${matching.length} matching studio(s)`;
-    matching.forEach(s=>{
-      const card=c.querySelector(`[data-studio="${s.id}"]`);if(!card)return;
-      card.classList.remove('hidden');
-      const box=card.querySelector('[data-permissions-for]');
-      const enabled=(s.enabled_modules||[]).filter(k=>modulesList.includes(k));
-      const perms=account.module_permissions||{};
-      box.innerHTML=`<div class="studio-module-permissions account-permission-panel"><b>Selected account permissions · ${esc(account.role.toUpperCase())} · ${esc(account.username)}</b><p class="muted-note">These settings are saved to the selected account itself. View controls access to the module; Edit allows changes.</p><div class="permission-grid permission-grid-account">${enabled.map(k=>{const p=perms[k]||{};return `<label class="account-permission-item" data-account-permission="${esc(k)}"><span class="account-permission-name">${esc(modulePermissionNames[k]||k)}</span><span><input type="checkbox" data-account-view="${esc(k)}" ${p.view?'checked':''}> View</span><span><input type="checkbox" data-account-edit="${esc(k)}" ${p.edit?'checked':''} ${p.view?'':'disabled'}> Edit</span></label>`}).join('')||'<p class="muted-note">No enabled workspace modules are available.</p>'}</div><div class="action-row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn primary small-btn" data-save-account-permissions="${account.id}">Save selected account permissions</button></div></div>`;
-      box.querySelectorAll('[data-account-view]').forEach(view=>view.onchange=()=>{
-        const row=view.closest('[data-account-permission]'),edit=row.querySelector('[data-account-edit]');
-        if(!view.checked){edit.checked=false;edit.disabled=true;}else edit.disabled=false;
-      });
-      box.querySelector('[data-save-account-permissions]')?.addEventListener('click',async()=>{
-        const permissions={};
-        box.querySelectorAll('[data-account-permission]').forEach(row=>{
-          const key=row.dataset.accountPermission,view=row.querySelector('[data-account-view]').checked,edit=row.querySelector('[data-account-edit]').checked;
-          if(view||edit)permissions[key]={view,edit};
-        });
-        if(!Object.keys(permissions).length){toast('Select at least one module permission.');return;}
-        try{
-          await api('/users/'+account.id,{method:'PATCH',body:JSON.stringify({module_permissions:permissions})});
-          toast('Selected account permissions saved');
-          await studiosPage(account.id);
-        }catch(err){toast(err.message);}
-      });
+    </form>`}).join('')||'<div class="panel empty">No studios have been created yet. Create an administrator account to create the first studio.</div>'}</div>`;
+  $('#planCatalogForm').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const list=plans.map(p=>({plan_key:p.plan_key,monthly_price:fd.get(p.plan_key+'_monthly'),yearly_price:fd.get(p.plan_key+'_yearly'),lifetime_price:fd.get(p.plan_key+'_lifetime'),employee_limit:fd.get(p.plan_key+'_employees'),admin_limit:fd.get(p.plan_key+'_admins')}));try{await api('/plans',{method:'PATCH',body:JSON.stringify({plans:list})});toast('Plan prices and limits saved');studiosPage(selectedAccountId)}catch(err){toast(err.message)}};
+  const bindPermissionPanel=(form,account)=>{
+    const box=form.querySelector('[data-permissions-for]');
+    if(!box)return;
+    const studio=studios.find(x=>String(x.id)===String(form.dataset.studio));
+    box.innerHTML=permissionMarkup(account,studio);
+    box.querySelectorAll('[data-account-view]').forEach(view=>view.onchange=()=>{
+      const row=view.closest('[data-account-permission]'),edit=row.querySelector('[data-account-edit]');
+      if(!view.checked){edit.checked=false;edit.disabled=true;}else edit.disabled=false;
     });
-    if(!matching.length&&summary)summary.textContent+=` · No studio is linked to this account`;
+    box.querySelector('[data-save-account-permissions]')?.addEventListener('click',async()=>{
+      const permissions={};
+      box.querySelectorAll('[data-account-permission]').forEach(row=>{
+        const key=row.dataset.accountPermission,view=row.querySelector('[data-account-view]').checked,edit=row.querySelector('[data-account-edit]').checked;
+        if(view||edit)permissions[key]={view,edit};
+      });
+      if(!Object.keys(permissions).length){toast('Select at least one module permission.');return;}
+      try{
+        const updated=await api('/users/'+account.id,{method:'PATCH',body:JSON.stringify({module_permissions:permissions})});
+        account.module_permissions=updated.user?.module_permissions||permissions;
+        toast('Account permissions saved');
+      }catch(err){toast(err.message);}
+    });
   };
-  if(accountPicker){
-    const requested=selectedAccountId?String(selectedAccountId):String(accounts[0]?.id||'');
-    if(accounts.some(a=>String(a.id)===requested))accountPicker.value=requested;
-    accountPicker.onchange=renderSelectedAccount;
-    renderSelectedAccount();
-  }
+  c.querySelectorAll('[data-studio]').forEach(form=>{
+    const picker=form.querySelector('[data-studio-account-select]');
+    const studioAccounts=accounts.filter(a=>String(a.workspace_id)===String(form.dataset.studio));
+    let selected=studioAccounts.find(a=>String(a.id)===String(picker?.value))||studioAccounts[0]||null;
+    const display=form.querySelector('[data-studio-account-display]');
+    const updateSelected=()=>{
+      selected=studioAccounts.find(a=>String(a.id)===String(picker?.value))||null;
+      if(display)display.value=selected?`${selected.display_name||selected.username} (@${selected.username})`:'No account linked';
+      bindPermissionPanel(form,selected);
+    };
+    picker?.addEventListener('change',updateSelected);
+    bindPermissionPanel(form,selected);
+    form.onsubmit=async e=>{
+      e.preventDefault();const fd=new FormData(form);
+      const body={name:fd.get('name'),plan_tier:fd.get('plan_tier'),billing_cycle:fd.get('billing_cycle'),telegram_contact:fd.get('telegram_contact'),enabled_modules:fd.getAll('enabled_modules')};
+      if(fd.get('validity')!=='keep')body.validity=fd.get('validity');
+      try{await api('/studios/'+form.dataset.studio,{method:'PATCH',body:JSON.stringify(body)});toast('Studio settings updated and synchronized');studiosPage(selected?.id||null);}
+      catch(err){toast(err.message);}
+    };
+  });
 }
+
 function showUpgradeModal(data={}){
   const plans=data.plans||[];const m=document.createElement('div');m.className='modal-backdrop upgrade-backdrop';
   const contact=data.telegram_contact||'Contact your platform administrator';
@@ -458,7 +463,7 @@ function userPermissionsModal(user){
     catch(err){toast(err.message);}
   };
 }
-async function usersPage(){const c=$('#content');const canManageUsers=['super_admin','admin'].includes(me.role)&&hasModuleAccess('users',true);delete c.dataset.module;const [d,security]=await Promise.all([api('/users'),api('/auth/2fa/status')]);users=d.users;const pg=pageSlice(users,'users');c.innerHTML=`<div class="panel security-panel"><div class="section-head"><h3>My account security · Two-factor authentication</h3><span class="badge ${security.enabled?'green':'red'}">${security.enabled?'2FA enabled':'2FA not enabled'}</span></div><p class="muted-note">Protect this login with an authenticator app such as Google Authenticator or Microsoft Authenticator. Your authenticator secret is encrypted at rest.</p><div class="action-row"><button class="btn primary" id="setup2fa">${security.enabled?'Reconfigure 2FA':'Bind authenticator'}</button>${security.enabled?'<button class="btn danger" id="remove2fa">Disable 2FA</button>':''}<button class="btn" id="myPassword">Change my password</button></div></div><div class="section-head"><h3>User Management</h3>${canManageUsers?'<button class="btn primary" id="addUser">＋ Create user</button>':''}</div><div class="table-wrap user-management-wrap"><table class="user-management-table"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>2FA</th><th>Action</th></tr></thead><tbody>${pg.items.map(u=>`<tr><td>${esc(u.display_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${u.active?'<span class="badge green">Active</span>':'<span class="badge red">Disabled</span>'}</td><td>${u.two_factor_enabled?'<span class="badge green">Bound</span>':'<span class="badge red">Not bound</span>'}</td><td>${u.role==='super_admin'?'Protected':!canManageUsers?'View only':`<div class="action-row"><button class="btn small-btn" data-user-login="${u.id}">Login link</button><button class="btn small-btn" data-toggle="${u.id}" data-active="${u.active}">${u.active?'Disable':'Enable'}</button><button class="btn small-btn" data-password="${u.id}">Change password</button>${['admin','editor'].includes(u.role)?`<button class="btn primary small-btn" data-user-permissions="${u.id}">Permissions</button>`:''}${!u.two_factor_enabled&&me.role==='super_admin'?`<button class="btn primary small-btn" data-2fa-setup-user="${u.id}">Set up 2FA</button>`:''}${me.role==='super_admin'?`<button class="btn small-btn" data-2fa-reset="${u.id}">Reset 2FA</button><button class="btn danger small-btn" data-2fa-delete="${u.id}">Delete 2FA</button>`:''}</div>`}</td></tr>`).join('')}</tbody></table></div><div id="userPager">${pagerHTML(pg,'users')}</div><p class="muted-note" style="margin-top:12px">Only Super Admin can create or modify administrator accounts, reset another user's 2FA, or change another user's password. Passwords must be at least 12 characters.</p>`;wirePager($('#userPager'),'users',usersPage);c.querySelectorAll('[data-user-login]').forEach(b=>b.onclick=async()=>{try{const d=await api('/users/'+b.dataset.userLogin+'/login-link',{method:'POST',body:JSON.stringify({})});showUrlModal('Personal account login link',d.url)}catch(e){toast(e.message)}});$('#addUser')?.addEventListener('click',userModal);$('#setup2fa').onclick=setup2faModal;$('#myPassword').onclick=()=>passwordModal(me.id,true);$('#remove2fa')?.addEventListener('click',disableOwn2fa);c.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{try{await api('/users/'+b.dataset.toggle,{method:'PATCH',body:JSON.stringify({active:b.dataset.active!=='true'})});toast('User updated');usersPage()}catch(e){toast(e.message)}});c.querySelectorAll('[data-password]').forEach(b=>b.onclick=()=>passwordModal(b.dataset.password,false));c.querySelectorAll('[data-user-permissions]').forEach(b=>b.onclick=()=>{const user=users.find(u=>String(u.id)===String(b.dataset.userPermissions));if(user)userPermissionsModal(user)});c.querySelectorAll('[data-2fa-setup-user]').forEach(b=>b.onclick=async()=>{if(!await showConfirm('Generate a dedicated authenticator QR code for this employee. The employee must scan it and provide the current 6-digit code to finish binding.','Set up employee 2FA'))return;try{const d=await api(`/users/${b.dataset['2faSetupUser']}/2fa/setup`,{method:'POST',body:JSON.stringify({})});employee2faModal(b.dataset['2faSetupUser'],d,users.find(u=>String(u.id)===String(b.dataset['2faSetupUser'])))}catch(err){toast(err.message)}});c.querySelectorAll('[data-2fa-reset],[data-2fa-delete]').forEach(b=>b.onclick=async()=>{const id=b.dataset['2faReset']||b.dataset['2faDelete'];const reset=b.hasAttribute('data-2fa-reset');if(!await showConfirm(reset?'This clears the existing authenticator binding. The user must bind a new authenticator at next sign-in.':'This permanently disables the current authenticator binding for this user.','Confirm 2FA change'))return;try{await api('/users/'+id+'/2fa/reset',{method:'PATCH',body:JSON.stringify({})});toast('2FA binding cleared');usersPage()}catch(e){toast(e.message)}})}
+async function usersPage(){const c=$('#content');const canManageUsers=['super_admin','admin'].includes(me.role)&&hasModuleAccess('users',true);delete c.dataset.module;const [d,security]=await Promise.all([api('/users'),api('/auth/2fa/status')]);users=d.users;const pg=pageSlice(users,'users');c.innerHTML=`<div class="panel security-panel"><div class="section-head"><h3>My account security · Two-factor authentication</h3><span class="badge ${security.enabled?'green':'red'}">${security.enabled?'2FA enabled':'2FA not enabled'}</span></div><p class="muted-note">Protect this login with an authenticator app such as Google Authenticator or Microsoft Authenticator. Your authenticator secret is encrypted at rest.</p><div class="action-row"><button class="btn primary" id="setup2fa">${security.enabled?'Reconfigure 2FA':'Bind authenticator'}</button>${security.enabled?'<button class="btn danger" id="remove2fa">Disable 2FA</button>':''}<button class="btn" id="myPassword">Change my password</button></div></div><div class="section-head"><h3>User Management</h3>${canManageUsers?'<button class="btn primary" id="addUser">＋ Create user</button>':''}</div><div class="table-wrap user-management-wrap"><table class="user-management-table"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>2FA</th><th>Action</th></tr></thead><tbody>${pg.items.map(u=>`<tr><td>${esc(u.display_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${u.active?'<span class="badge green">Active</span>':'<span class="badge red">Disabled</span>'}</td><td>${u.two_factor_enabled?'<span class="badge green">Bound</span>':'<span class="badge red">Not bound</span>'}</td><td>${u.role==='super_admin'?'Protected':!canManageUsers?'View only':`<div class="action-row"><button class="btn small-btn" data-user-login="${u.id}">Login link</button><button class="btn small-btn" data-toggle="${u.id}" data-active="${u.active}">${u.active?'Disable':'Enable'}</button><button class="btn small-btn" data-password="${u.id}">Change password</button>${['admin','editor'].includes(u.role)?`<button class="btn primary small-btn" data-user-permissions="${u.id}">Permissions</button>`:''}${!u.two_factor_enabled&&me.role==='super_admin'?`<button class="btn primary small-btn" data-2fa-setup-user="${u.id}">Set up 2FA</button>`:''}${me.role==='super_admin'?`<button class="btn small-btn" data-2fa-reset="${u.id}">Reset 2FA</button><button class="btn danger small-btn" data-2fa-delete="${u.id}">Delete 2FA</button>`:''}</div>`}</td></tr>`).join('')}</tbody></table></div><div id="userPager">${pagerHTML(pg,'users')}</div><p class="muted-note" style="margin-top:12px">Only Super Admin can create or modify administrator accounts, reset another user's 2FA, or change another user's password. Passwords must be at least 12 characters.</p>`;wirePager($('#userPager'),'users',usersPage);c.querySelectorAll('[data-user-login]').forEach(b=>b.onclick=async()=>{try{const d=await api('/users/'+b.dataset.userLogin+'/login-link',{method:'POST',body:JSON.stringify({})});showUrlModal('Personal login link · '+(d.display_name||d.username),d.url)}catch(e){toast(e.message)}});$('#addUser')?.addEventListener('click',userModal);$('#setup2fa').onclick=setup2faModal;$('#myPassword').onclick=()=>passwordModal(me.id,true);$('#remove2fa')?.addEventListener('click',disableOwn2fa);c.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{try{await api('/users/'+b.dataset.toggle,{method:'PATCH',body:JSON.stringify({active:b.dataset.active!=='true'})});toast('User updated');usersPage()}catch(e){toast(e.message)}});c.querySelectorAll('[data-password]').forEach(b=>b.onclick=()=>passwordModal(b.dataset.password,false));c.querySelectorAll('[data-user-permissions]').forEach(b=>b.onclick=()=>{const user=users.find(u=>String(u.id)===String(b.dataset.userPermissions));if(user)userPermissionsModal(user)});c.querySelectorAll('[data-2fa-setup-user]').forEach(b=>b.onclick=async()=>{if(!await showConfirm('Generate a dedicated authenticator QR code for this employee. The employee must scan it and provide the current 6-digit code to finish binding.','Set up employee 2FA'))return;try{const d=await api(`/users/${b.dataset['2faSetupUser']}/2fa/setup`,{method:'POST',body:JSON.stringify({})});employee2faModal(b.dataset['2faSetupUser'],d,users.find(u=>String(u.id)===String(b.dataset['2faSetupUser'])))}catch(err){toast(err.message)}});c.querySelectorAll('[data-2fa-reset],[data-2fa-delete]').forEach(b=>b.onclick=async()=>{const id=b.dataset['2faReset']||b.dataset['2faDelete'];const reset=b.hasAttribute('data-2fa-reset');if(!await showConfirm(reset?'This clears the existing authenticator binding. The user must bind a new authenticator at next sign-in.':'This permanently disables the current authenticator binding for this user.','Confirm 2FA change'))return;try{await api('/users/'+id+'/2fa/reset',{method:'PATCH',body:JSON.stringify({})});toast('2FA binding cleared');usersPage()}catch(e){toast(e.message)}})}
 function userModal(){
   const m=document.createElement('div');m.className='modal-backdrop';
   const allowed=me.role==='super_admin'?Object.keys(modulePermissionNames):(me.workspace_modules||[]).filter(k=>me.module_permissions?.[k]?.view);
