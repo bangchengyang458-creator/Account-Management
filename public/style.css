@@ -983,3 +983,12 @@ body.login-branding-pending{background:#080b11}
 .upgrade-contact-action{display:flex;align-items:center;gap:10px;margin-top:12px}
 .upgrade-contact-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:40px}
 @media(max-width:700px){.upgrade-plan-card .tier-badge{height:118px}}
+
+/* V1.9.0 premium feature permissions and richer plan details. */
+.account-feature-permissions{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;padding:14px;margin-top:14px;border:1px solid var(--border,#263447);border-radius:12px;background:rgba(8,15,25,.35)}
+.account-feature-permissions>b{width:100%}
+.account-feature-permissions label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.tier-features{margin:10px 0 4px;padding-left:20px;text-align:left;color:var(--muted,#9aa8bc);font-size:12px;line-height:1.65}
+.tier-features li{margin:2px 0}
+.upgrade-selected-crown{display:inline-block;color:#f4c95d;font-size:24px;line-height:1;vertical-align:middle;margin-right:7px;text-shadow:0 0 12px rgba(244,201,93,.45)}
+.upgrade-contact{display:flex;flex-direction:column;gap:8px}

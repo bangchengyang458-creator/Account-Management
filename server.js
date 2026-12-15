@@ -107,8 +107,8 @@ function auth(req,res,next) {
     }
     req.user={
       ...payload,role:row.role,username:row.username,active:row.active,workspace_id:row.workspace_id||null,
-      module_permissions:row.module_permissions||{},
-      workspace_modules:Array.isArray(workspace?.enabled_modules)?workspace.enabled_modules:PERMISSION_MODULES,
+      module_permissions:row.module_permissions||{},feature_permissions:row.module_permissions?._features||{},
+      workspace_modules:PERMISSION_MODULES,
       plan_tier:workspace?.plan_tier||null,billing_cycle:workspace?.billing_cycle||null,
       login_expires_at:workspace?.login_expires_at||null,telegram_contact:workspace?.telegram_contact||'',
       employee_limit:plan?.employee_limit??null,admin_limit:plan?.admin_limit??null,
@@ -147,7 +147,15 @@ async function workspaceQuota(workspaceId,role){
   return {plan_tier:x.plan_tier,limit,used,kind:role==='admin'?'admin':'employee',exceeded:used>=limit};
 }
 async function audit(userId, action, module=null, recordId=null, details={}) { await pool.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)', [userId,action,module,recordId,details]); }
-const safeUser = u => ({ id:u.id, username:u.username, display_name:u.display_name, role:u.role, active:u.active, two_factor_enabled:!!u.totp_enabled, workspace_id:u.workspace_id||null,module_permissions:u.module_permissions||{},workspace_modules:u.workspace_modules||PERMISSION_MODULES,plan_tier:u.plan_tier||null,billing_cycle:u.billing_cycle||null,login_expires_at:u.login_expires_at||null,telegram_contact:u.telegram_contact||'' });
+const planHasPremiumFeatures = user => ['professional','business'].includes(String(user?.plan_tier||'').toLowerCase());
+const featurePermission = (user,feature) => user?.role==='super_admin' || (planHasPremiumFeatures(user) && user?.module_permissions?._features?.[feature]===true);
+const premiumFeatureDenied = async (req,res,feature) => {
+  if(featurePermission(req.user,feature))return false;
+  const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+  res.status(402).json({error:'This feature requires the Professional or Business plan and Super Admin authorization.',upgrade_required:true,feature,plans:plans.rows,telegram_contact:req.user.telegram_contact||'',quota:{used:0,limit:0,kind:'feature',plan_tier:req.user.plan_tier||'starter'}});
+  return true;
+};
+const safeUser = u => ({ id:u.id, username:u.username, display_name:u.display_name, role:u.role, active:u.active, two_factor_enabled:!!u.totp_enabled, workspace_id:u.workspace_id||null,module_permissions:u.module_permissions||{},feature_permissions:u.module_permissions?._features||{},workspace_modules:PERMISSION_MODULES,plan_tier:u.plan_tier||null,billing_cycle:u.billing_cycle||null,login_expires_at:u.login_expires_at||null,telegram_contact:u.telegram_contact||'' });
 function base32Encode(buf){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits=0,value=0,out='';for(const byte of buf){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5;}}if(bits)out+=alphabet[(value<<(5-bits))&31];return out;}
 function base32Decode(str){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits=0,value=0,out=[];for(const c of String(str).replace(/=+$/,'').toUpperCase()){const n=alphabet.indexOf(c);if(n<0)continue;value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}}return Buffer.from(out);}
 function totpCode(secret,at=Date.now()){const key=base32Decode(secret),counter=Math.floor(at/30000),buf=Buffer.alloc(8);buf.writeBigUInt64BE(BigInt(counter));const h=crypto.createHmac('sha1',key).update(buf).digest(),o=h[h.length-1]&15;return String((h.readUInt32BE(o)&0x7fffffff)%1000000).padStart(6,'0');}
@@ -229,9 +237,9 @@ app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(Str
 app.post('/api/auth/logout', (req,res) => { if(req.body?.isolated===true)return res.json({ok:true,isolated:true});res.clearCookie('session');res.json({ok:true}); });
 app.get('/api/auth/me', auth, async (req,res) => { const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[req.user.id]); if(!r.rowCount) return res.status(401).json({error:'Account disabled.'}); res.json({user:{...safeUser(r.rows[0]),workspace_modules:req.user.workspace_modules,plan_tier:req.user.plan_tier,billing_cycle:req.user.billing_cycle,login_expires_at:req.user.login_expires_at,telegram_contact:req.user.telegram_contact}}); });
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{const r=await pool.query('SELECT totp_enabled FROM users WHERE id=$1',[req.user.id]);res.json({enabled:!!r.rows[0]?.totp_enabled});});
-app.post('/api/auth/2fa/setup',auth,async(req,res)=>{const r=await pool.query('SELECT username FROM users WHERE id=$1',[req.user.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[encryptValue(secret),req.user.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:260,margin:2});res.json({secret,otpauth_url,qr_data_url});});
-app.post('/api/auth/2fa/enable',auth,async(req,res)=>{const r=await pool.query('SELECT totp_pending_secret FROM users WHERE id=$1',[req.user.id]);const secret=r.rows[0]?.totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check your device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_enabled');res.json({ok:true});});
-app.delete('/api/auth/2fa',auth,async(req,res)=>{const r=await pool.query('SELECT password_hash,totp_secret,totp_enabled FROM users WHERE id=$1',[req.user.id]);if(!r.rows[0]?.totp_enabled)return res.status(400).json({error:'Two-factor authentication is not enabled.'});if(!await bcrypt.compare(String(req.body?.password||''),r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});if(!verifyTotp(decryptValue(r.rows[0].totp_secret),req.body?.code))return res.status(401).json({error:'Authenticator code is incorrect.'});await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_disabled');res.json({ok:true});});
+app.post('/api/auth/2fa/setup',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT username FROM users WHERE id=$1',[req.user.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[encryptValue(secret),req.user.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:260,margin:2});res.json({secret,otpauth_url,qr_data_url});});
+app.post('/api/auth/2fa/enable',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT totp_pending_secret FROM users WHERE id=$1',[req.user.id]);const secret=r.rows[0]?.totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check your device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_enabled');res.json({ok:true});});
+app.delete('/api/auth/2fa',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT password_hash,totp_secret,totp_enabled FROM users WHERE id=$1',[req.user.id]);if(!r.rows[0]?.totp_enabled)return res.status(400).json({error:'Two-factor authentication is not enabled.'});if(!await bcrypt.compare(String(req.body?.password||''),r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});if(!verifyTotp(decryptValue(r.rows[0].totp_secret),req.body?.code))return res.status(401).json({error:'Authenticator code is incorrect.'});await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_disabled');res.json({ok:true});});
 app.patch('/api/users/:id/password',auth,async(req,res)=>{const id=Number(req.params.id);if(id!==Number(req.user.id)&&req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can change another user password.'});const current=String(req.body?.current_password||''),next=String(req.body?.new_password||'');if(next.length<12)return res.status(400).json({error:'New password must be at least 12 characters.'});const r=await pool.query('SELECT password_hash FROM users WHERE id=$1',[id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});if(id===Number(req.user.id)&&!await bcrypt.compare(current,r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});await pool.query('UPDATE users SET password_hash=$1,updated_at=NOW() WHERE id=$2',[await bcrypt.hash(next,12),id]);await audit(req.user.id,'password_changed',null,null,{target_user_id:id});res.json({ok:true});});
 app.post('/api/users/:id/2fa/setup',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can initialize another user 2FA.'});const r=await pool.query('SELECT id,username,totp_enabled FROM users WHERE id=$1',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});if(r.rows[0].totp_enabled)return res.status(409).json({error:'This user already has 2FA enabled. Reset the existing binding first.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1,updated_at=NOW() WHERE id=$2',[encryptValue(secret),req.params.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:280,margin:2});await audit(req.user.id,'2fa_admin_setup_started',null,null,{target_user_id:Number(req.params.id)});res.json({secret,otpauth_url,qr_data_url});});
 app.post('/api/users/:id/2fa/enable',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can verify employee 2FA setup.'});const r=await pool.query('SELECT username,totp_pending_secret,totp_enabled FROM users WHERE id=$1',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=r.rows[0].totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check the employee device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.params.id]);await audit(req.user.id,'2fa_admin_enabled',null,null,{target_user_id:Number(req.params.id)});res.json({ok:true});});
@@ -303,8 +311,6 @@ app.patch('/api/studios/:id',auth,async(req,res)=>{
   const telegram=String(body.telegram_contact??current.rows[0].telegram_contact??'').trim().slice(0,160);
   const r=await pool.query(`UPDATE workspaces SET name=$1,plan_tier=$2,billing_cycle=$3,login_expires_at=$4,telegram_contact=$5,enabled_modules=$6::jsonb,updated_at=NOW() WHERE id=$7 RETURNING *`,
     [name,tier,cycle,expires,telegram,JSON.stringify(modules),id]);
-  const ownerPerms=Object.fromEntries(modules.map(k=>[k,{view:true,edit:true}]));
-  await pool.query('UPDATE users SET module_permissions=$1::jsonb,updated_at=NOW() WHERE id=$2',[JSON.stringify(ownerPerms),r.rows[0].owner_user_id]);
   await audit(req.user.id,'studio_settings_updated','studios',id,{plan_tier:tier,billing_cycle:cycle,login_expires_at:expires,enabled_modules:modules});
   res.json({studio:r.rows[0]});
 });
@@ -454,7 +460,14 @@ app.patch('/api/users/:id', auth, requireAdmin, requireModule('users',true), asy
     const perms=cleanPermissions(module_permissions,allowed);
     if(req.user.role==='admin')for(const key of Object.keys(perms))if(req.user.module_permissions?.[key]?.edit!==true)perms[key].edit=false;
     if(existing.role==='viewer')for(const key of Object.keys(perms))perms[key].edit=false;
-    if(!Object.keys(perms).length)return res.status(400).json({error:'Select at least one module permission.'});
+    const submittedFeatures=module_permissions?._features||{};
+    const priorFeatures=existing.module_permissions?._features||{};
+    const features={
+      import_export:req.user.role==='super_admin'?submittedFeatures.import_export===true:priorFeatures.import_export===true,
+      two_factor:req.user.role==='super_admin'?submittedFeatures.two_factor===true:priorFeatures.two_factor===true
+    };
+    perms._features=features;
+    if(!Object.keys(perms).some(k=>k!=='_features'))return res.status(400).json({error:'Select at least one module permission.'});
     add('module_permissions',JSON.stringify(perms));
   }
   if(!fields.length)return res.status(400).json({error:'No valid changes.'});
@@ -470,6 +483,7 @@ function canAccessModule(user,module,write=false){return modulePermission(user,m
 // Parse CSV/XLS/XLSX uploads in memory. No files are persisted on Railway.
 app.post('/api/import/parse/:module', auth, express.raw({type:'application/octet-stream',limit:'15mb'}), async (req,res)=>{
   const m=req.params.module;
+  if(await premiumFeatureDenied(req,res,'import_export'))return;
   if(!(MODULES.includes(m)||await isTeamModule(m))) return res.status(404).json({error:'Unknown module.'});
   if(!canAccessModule(req.user,m,true)) return res.status(403).json({error:'No import permission.'});
   if(!Buffer.isBuffer(req.body)||!req.body.length) return res.status(400).json({error:'Please select a non-empty CSV or Excel file.'});
@@ -623,3 +637,8 @@ app.get('/hr-share/:token',(_req,res)=>res.sendFile(path.join(__dirname,'public'
 app.get('*',(_req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:'Unexpected server error.'});});
 init().then(()=>app.listen(PORT,()=>console.log(`HR Account Management running on ${PORT}`))).catch(err=>{console.error('Startup failed:',err);process.exit(1);});
+app.get('/api/upgrade-info',auth,async(req,res)=>{
+  const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+  res.json({error:'This feature is available on Professional and Business plans.',plans:plans.rows,telegram_contact:req.user.telegram_contact||'',quota:{used:0,limit:0,kind:'feature',plan_tier:req.user.plan_tier||'starter'}});
+});
+
