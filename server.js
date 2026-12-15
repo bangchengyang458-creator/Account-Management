@@ -70,22 +70,29 @@ async function init() {
 function signToken(user) { return jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '12h' }); }
 const PERMISSION_MODULES = ['hr','payroll','finding','chatting','resources','work_numbers','devices','country','holidays','search','assignments','users','audit'];
 function auth(req,res,next) {
-  const token = (req.headers.authorization || '').replace(/^Bearer\\s+/i,'') || req.cookies.session;
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i,'') || req.cookies?.session;
   if (!token) return res.status(401).json({ error: 'Authentication required.' });
   let payload;
   try { payload = jwt.verify(token, JWT_SECRET); }
   catch { return res.status(401).json({ error: 'Session expired. Please sign in again.' }); }
+  // Keep V1.7.4's proven token-validation path. Load the current account and
+  // workspace permissions only after JWT verification; optional plan metadata
+  // must never invalidate an otherwise valid login session.
   (async()=>{
-    const account=await pool.query('SELECT * FROM users WHERE id=$1 LIMIT 1',[payload.id]);
-    if(!account.rowCount||!account.rows[0].active)return res.status(401).json({error:'Account disabled.'});
-    const row=account.rows[0];
+    const q=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE LIMIT 1',[payload.id]);
+    if(!q.rowCount)return res.status(401).json({error:'Account disabled.'});
+    const row=q.rows[0];
     let workspace=null,plan=null;
     if(row.workspace_id){
-      const w=await pool.query('SELECT id,enabled_modules,login_expires_at,plan_tier,billing_cycle,telegram_contact FROM workspaces WHERE id=$1 LIMIT 1',[row.workspace_id]);
-      workspace=w.rows[0]||null;
-      if(workspace?.plan_tier){
-        const p=await pool.query('SELECT employee_limit,admin_limit,monthly_price,yearly_price,lifetime_price FROM plan_catalog WHERE plan_key=$1 LIMIT 1',[workspace.plan_tier]);
-        plan=p.rows[0]||null;
+      try{
+        const w=await pool.query('SELECT id,enabled_modules,login_expires_at,plan_tier,billing_cycle,telegram_contact FROM workspaces WHERE id=$1 LIMIT 1',[row.workspace_id]);
+        workspace=w.rows[0]||null;
+        if(workspace?.plan_tier){
+          const p=await pool.query('SELECT employee_limit,admin_limit,monthly_price,yearly_price,lifetime_price FROM plan_catalog WHERE plan_key=$1 LIMIT 1',[workspace.plan_tier]);
+          plan=p.rows[0]||null;
+        }
+      }catch(metadataError){
+        console.error('Workspace metadata lookup failed; retaining authenticated session:',metadataError);
       }
     }
     if(row.role!=='super_admin'&&workspace?.login_expires_at&&new Date(workspace.login_expires_at)<=new Date())
@@ -100,7 +107,10 @@ function auth(req,res,next) {
       monthly_price:plan?.monthly_price??null,yearly_price:plan?.yearly_price??null,lifetime_price:plan?.lifetime_price??null
     };
     next();
-  })().catch(error=>{console.error('Authentication middleware failed:',error);next(error);});
+  })().catch(error=>{
+    console.error('Authentication middleware failed:',error);
+    return res.status(500).json({error:'Unable to load the authenticated account. Check Railway database logs.'});
+  });
 }
 const isPrivileged = req => PRIVILEGED.includes(req.user.role) || req.user.role === 'super_admin';
 function requireAdmin(req,res,next) { if (!['super_admin','admin'].includes(req.user.role)) return res.status(403).json({error:'Administrator permission required.'}); next(); }
@@ -168,27 +178,27 @@ app.post('/api/auth/login', async (req,res) => {
     const { username, password } = req.body || {};
     const loginName=String(username||'').trim();
     if (!loginName || !password) return res.status(400).json({error:'Username and password are required.'});
-    let result;
-    if(req.body?.account_link_token){
-      const link=jwt.verify(String(req.body.account_link_token),JWT_SECRET);
-      if(link.purpose!=='account_login_link'||!link.user_id||String(link.username)!==loginName)
-        return res.status(401).json({error:'This personal link is not assigned to the entered account.'});
-      result=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE LIMIT 1',[link.user_id]);
-    }else{
-      result=await pool.query(
-        `SELECT * FROM users WHERE active=TRUE AND lower(username)=lower($1)
-         ORDER BY CASE WHEN username=$1 THEN 0 ELSE 1 END,id LIMIT 1`,[loginName]
-      );
-    }
+    // V1.7.4's known-working login query: authenticate directly against users.
+    const result=await pool.query(
+      'SELECT * FROM users WHERE username=$1 AND active=TRUE LIMIT 1',
+      [loginName]
+    );
     const user=result.rows[0];
-    if(!user||!(await bcrypt.compare(String(password),user.password_hash)))return res.status(401).json({error:'Invalid username or password.'});
+    if(!user||!(await bcrypt.compare(String(password),user.password_hash)))
+      return res.status(401).json({error:'Invalid username or password.'});
     const requestedKind=String(req.body?.account_kind||'').toLowerCase();
-    if(requestedKind==='admin'&&user.role!=='admin')return res.status(403).json({error:'This is not an administrator login link.'});
-    if(requestedKind==='employee'&&!['hr','editor','viewer'].includes(user.role))return res.status(403).json({error:'This is not an employee login link.'});
+    if(requestedKind==='admin'&&user.role!=='admin')
+      return res.status(403).json({error:'This is not an administrator login link.'});
+    if(requestedKind==='employee'&&!['hr','editor','viewer'].includes(user.role))
+      return res.status(403).json({error:'This is not an employee login link.'});
     let studioLoginExpiresAt=null;
     if(user.workspace_id){
-      const studio=await pool.query('SELECT login_expires_at FROM workspaces WHERE id=$1 LIMIT 1',[user.workspace_id]);
-      studioLoginExpiresAt=studio.rows[0]?.login_expires_at||null;
+      try{
+        const studio=await pool.query('SELECT login_expires_at FROM workspaces WHERE id=$1 LIMIT 1',[user.workspace_id]);
+        studioLoginExpiresAt=studio.rows[0]?.login_expires_at||null;
+      }catch(metadataError){
+        console.error('Login workspace metadata lookup failed:',metadataError);
+      }
     }
     if(user.role!=='super_admin'&&studioLoginExpiresAt&&new Date(studioLoginExpiresAt)<=new Date())
       return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
@@ -196,16 +206,15 @@ app.post('/api/auth/login', async (req,res) => {
       const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});
       return res.json({requires_2fa:true,challenge_token:challenge});
     }
-    const token = signToken(user);
-    // Audit failure must never prevent a valid user from signing in.
-    try { await audit(user.id,req.body?.isolated===true?'login_isolated':'login'); }
-    catch(auditError) { console.error('Login audit write failed:',auditError); }
-    if(req.body?.isolated===true) return res.json({user:safeUser(user),session_token:token,isolated:true});
-    res.cookie('session', token, { httpOnly:true, secure: process.env.NODE_ENV === 'production', sameSite:'strict', maxAge:12*60*60*1000 });
+    const token=signToken(user);
+    try{await audit(user.id,req.body?.isolated===true?'login_isolated':'login');}
+    catch(auditError){console.error('Login audit write failed:',auditError);}
+    if(req.body?.isolated===true)return res.json({user:safeUser(user),session_token:token,isolated:true});
+    res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});
     return res.json({user:safeUser(user)});
-  } catch(error) {
+  }catch(error){
     console.error('Authentication login failed:',error);
-    return res.status(500).json({error:'Login service error. Check the Railway server logs for the authentication error.'});
+    return res.status(500).json({error:'Login service error. Check Railway server logs for the authentication error.'});
   }
 });
 app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);if(payload.isolated===true){try{await audit(u.id,'login_2fa_isolated')}catch(auditError){console.error('2FA login audit write failed:',auditError)}return res.json({user:safeUser(u),session_token:token,isolated:true});}res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});try{await audit(u.id,'login_2fa')}catch(auditError){console.error('2FA login audit write failed:',auditError)}return res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});

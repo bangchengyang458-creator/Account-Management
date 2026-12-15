@@ -612,4 +612,24 @@ async function loadLoginBranding(){
 loadLoginBranding().finally(()=>document.body.classList.remove('login-branding-pending'));
 
 if(loginUserFromLink||loginTokenFromLink){sessionStorage.removeItem('hram-isolated-session');sessionStorage.setItem('hram-isolated-tab','1');if(loginUserFromLink)$('#loginUser').value=loginUserFromLink;$('#loginPass').focus();history.replaceState(null,'',window.location.pathname);}
-$('#loginForm').onsubmit=async e=>{e.preventDefault();$('#loginError').textContent='';if(loginTokenFromLink&&!loginLinkResolved){$('#loginError').textContent='Verifying your personal account link. Please wait.';return;}if(loginTokenFromLink&&loginLinkError){$('#loginError').textContent=loginLinkError;return;}try{if(loginChallenge){const d=await api('/auth/2fa/login',{method:'POST',body:JSON.stringify({challenge_token:loginChallenge,code:$('#loginCode').value})});if(d.session_token)sessionStorage.setItem('hram-isolated-session',d.session_token);loginChallenge=null;}else{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('#loginUser').value,password:$('#loginPass').value,isolated:isolatedLoginMode,account_link_token:loginTokenFromLink||undefined,account_kind:loginKindFromLink||undefined})});if(d.requires_2fa){loginChallenge=d.challenge_token;$('#loginCodeWrap').classList.remove('hidden');$('#loginCode').required=true;$('#loginCode').focus();return;}if(d.session_token)sessionStorage.setItem('hram-isolated-session',d.session_token);}await start()}catch(err){$('#loginError').textContent=err.message}};$('#logout').onclick=async()=>{const isolated=!!sessionStorage.getItem('hram-isolated-session');await api('/auth/logout',{method:'POST',body:JSON.stringify({isolated})});if(isolated)sessionStorage.removeItem('hram-isolated-session');location.reload()};start();
+$('#loginForm').onsubmit=async e=>{
+  e.preventDefault();$('#loginError').textContent='';
+  try{
+    if(loginChallenge){
+      const d=await api('/auth/2fa/login',{method:'POST',body:JSON.stringify({challenge_token:loginChallenge,code:$('#loginCode').value})});
+      if(d.session_token)sessionStorage.setItem('hram-isolated-session',d.session_token);
+      loginChallenge=null;
+    }else{
+      const d=await api('/auth/login',{method:'POST',body:JSON.stringify({
+        username:$('#loginUser').value,password:$('#loginPass').value,
+        isolated:isolatedLoginMode,account_kind:loginKindFromLink||undefined
+      })});
+      if(d.requires_2fa){
+        loginChallenge=d.challenge_token;$('#loginCodeWrap').classList.remove('hidden');
+        $('#loginCode').required=true;$('#loginCode').focus();return;
+      }
+      if(d.session_token)sessionStorage.setItem('hram-isolated-session',d.session_token);
+    }
+    await start();
+  }catch(err){$('#loginError').textContent=err.message;}
+};$('#logout').onclick=async()=>{const isolated=!!sessionStorage.getItem('hram-isolated-session');await api('/auth/logout',{method:'POST',body:JSON.stringify({isolated})});if(isolated)sessionStorage.removeItem('hram-isolated-session');location.reload()};start();
