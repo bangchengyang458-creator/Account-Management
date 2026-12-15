@@ -159,3 +159,15 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`; ZI
 - Increased primary page typography while leaving sidebar/workspace navigation and record-list text compact.
 - Light theme now enforces black text for readable contrast.
 - Existing account modules, records, HR records, users, and audit history are retained. Added only the payroll migration/table and related API/UI code.
+
+
+## V1.8.0 — Studio Plans & Permissions
+
+- Added Super Admin-only Studio Management for Starter, Professional and Business plans.
+- Added editable monthly, yearly and lifetime USDT prices and employee/administrator account quotas.
+- Added studio-level module enablement (all workspace modules except Dashboard), Telegram upgrade contact, and administrator login validity presets from 10 seconds through lifetime.
+- Added per-user View/Edit module permissions for Admin and Editor accounts, enforced by the API and refreshed when navigating.
+- Added plan upgrade modal when an account quota is reached.
+- Renamed US Holidays to Holiday Table.
+- Reduced the HR share list and User Management name-column widths.
+- Added idempotent PostgreSQL migrations; existing accounts retain their current module access.

@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.7.5",
+  "version": "1.8.0",
   "private": true,
-  "description": "Workforce Account Center with isolated wide-table layouts for payroll, audit logs and user management",
+  "description": "Workforce Account Center with studio plans, administrator validity, module permissions and account quotas",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

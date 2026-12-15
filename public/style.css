@@ -600,3 +600,119 @@ body.login-branding-pending{background:#080b11}
   display:flex!important;flex-wrap:wrap!important;align-items:center;gap:8px;
 }
 #content .user-management-wrap .user-management-table td:last-child .btn{flex:0 0 auto;white-space:nowrap}
+
+
+/* V1.8.0 — compact the HR share and user lists without changing other tables. */
+#content .issued-share-wrap .issued-share-table{
+  width:1400px!important;min-width:1400px!important;max-width:none!important;
+  table-layout:fixed!important;
+}
+#content .issued-share-wrap .issued-share-table th,
+#content .issued-share-wrap .issued-share-table td{
+  box-sizing:border-box!important;white-space:nowrap!important;
+  padding:11px 13px!important;overflow:hidden;text-overflow:ellipsis;
+}
+#content .issued-share-wrap .issued-share-table th:nth-child(1),
+#content .issued-share-wrap .issued-share-table td:nth-child(1){width:180px!important;min-width:180px!important;max-width:180px!important}
+#content .issued-share-wrap .issued-share-table th:nth-child(2),
+#content .issued-share-wrap .issued-share-table td:nth-child(2){width:240px!important;min-width:240px!important}
+#content .issued-share-wrap .issued-share-table th:nth-child(3),
+#content .issued-share-wrap .issued-share-table td:nth-child(3){width:240px!important;min-width:240px!important}
+#content .issued-share-wrap .issued-share-table th:nth-child(4),
+#content .issued-share-wrap .issued-share-table td:nth-child(4){width:240px!important;min-width:240px!important}
+#content .issued-share-wrap .issued-share-table th:nth-child(5),
+#content .issued-share-wrap .issued-share-table td:nth-child(5){width:180px!important;min-width:180px!important}
+#content .issued-share-wrap .issued-share-table th:nth-child(6),
+#content .issued-share-wrap .issued-share-table td:nth-child(6){width:320px!important;min-width:320px!important}
+#content .issued-share-wrap .issued-share-table td:last-child .action-row{display:flex;flex-wrap:nowrap;gap:6px}
+#content .issued-share-wrap .issued-share-table td:last-child .btn{flex:0 0 auto}
+
+#content .user-management-wrap .user-management-table{
+  width:1500px!important;min-width:1500px!important;max-width:none!important;
+  table-layout:fixed!important;
+}
+#content .user-management-wrap .user-management-table th,
+#content .user-management-wrap .user-management-table td{
+  box-sizing:border-box!important;white-space:nowrap!important;
+  overflow-wrap:normal!important;word-break:normal!important;
+  padding:11px 13px!important;
+}
+#content .user-management-wrap .user-management-table th:nth-child(1),
+#content .user-management-wrap .user-management-table td:nth-child(1){width:150px!important;min-width:150px!important;max-width:150px!important}
+#content .user-management-wrap .user-management-table th:nth-child(2),
+#content .user-management-wrap .user-management-table td:nth-child(2){width:190px!important;min-width:190px!important}
+#content .user-management-wrap .user-management-table th:nth-child(3),
+#content .user-management-wrap .user-management-table td:nth-child(3){width:150px!important;min-width:150px!important}
+#content .user-management-wrap .user-management-table th:nth-child(4),
+#content .user-management-wrap .user-management-table td:nth-child(4){width:130px!important;min-width:130px!important}
+#content .user-management-wrap .user-management-table th:nth-child(5),
+#content .user-management-wrap .user-management-table td:nth-child(5){width:130px!important;min-width:130px!important}
+#content .user-management-wrap .user-management-table th:nth-child(6),
+#content .user-management-wrap .user-management-table td:nth-child(6){width:750px!important;min-width:750px!important}
+#content .user-management-wrap .user-management-table td:last-child .action-row{display:flex!important;flex-wrap:nowrap!important;gap:7px!important}
+#content .user-management-wrap .user-management-table td:last-child .btn{flex:0 0 auto;white-space:nowrap}
+
+.studio-plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.plan-admin-card{border:1px solid #35465f;border-radius:14px;padding:16px;background:linear-gradient(145deg,#111d30,#0b111b)}
+.plan-admin-card h3{margin:0 0 12px;color:var(--gold2)}
+.plan-price-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.plan-price-grid label,.studio-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.plan-price-grid input,.studio-fields input,.studio-fields select{width:100%;box-sizing:border-box}
+.studio-list{display:grid;gap:14px}
+.studio-config{margin-bottom:0}
+.studio-config .section-head{align-items:flex-start}
+.studio-stats{display:flex;flex-wrap:wrap;gap:12px 22px;padding:10px 12px;margin:10px 0 16px;border-radius:9px;background:#0b111b;color:var(--muted);font-size:12px}
+.studio-stats b{color:var(--gold2)}
+.studio-module-permissions{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:10px}
+.studio-module-permissions> b{display:block;margin-bottom:10px}
+.permission-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px}
+.permission-grid label{display:flex;align-items:center;gap:7px;font-size:12px}
+.permission-grid input{accent-color:#c9a34d}
+.permission-grid-rows{grid-template-columns:repeat(2,minmax(0,1fr))}
+.permission-row{display:grid;grid-template-columns:minmax(0,1fr) 75px 75px;align-items:center;gap:10px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#0b111b}
+.permission-row>span{font-size:12px}
+.permission-row label{display:flex;align-items:center;gap:5px;font-size:11px}
+.permission-assignment{padding:12px;border:1px solid var(--line);border-radius:10px;background:#0d1521}
+.upgrade-modal{width:min(1080px,96vw);max-width:1080px}
+.upgrade-modal h2{margin:0}
+.upgrade-plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.upgrade-plan-card{border:1px solid #3978a5;border-radius:14px;padding:18px;background:linear-gradient(155deg,#102a48,#071321);box-shadow:inset 0 0 22px #0878bb22}
+.upgrade-plan-card.tier-professional{border-color:#c79d39;background:linear-gradient(155deg,#3a2b0b,#11101a);box-shadow:inset 0 0 22px #d8a52a22}
+.upgrade-plan-card.tier-business{border-color:#b94b4b;background:linear-gradient(155deg,#3a1115,#120b12);box-shadow:inset 0 0 22px #e43c3c22}
+.tier-name{font-size:18px;font-weight:800;letter-spacing:.5px}
+.tier-price{font-size:27px;font-weight:900;margin:14px 0 4px;color:#f2d17b}
+.tier-price small{font-size:12px;color:var(--muted);font-weight:500}
+.tier-alt{font-size:11px;color:var(--muted);padding-bottom:14px;border-bottom:1px solid #ffffff22}
+.tier-limits{display:grid;gap:10px;margin-top:14px;font-size:13px}
+.tier-limits span{display:flex;justify-content:space-between}
+.tier-limits b{font-size:17px;color:#f5d77d}
+.tier-note{margin-top:15px;font-size:12px;color:var(--muted)}
+.upgrade-contact{margin-top:18px;padding:14px 16px;border:1px solid #c49c43;border-radius:10px;background:#1c170b}
+.upgrade-contact p{margin:5px 0 0;color:#f3d27e}
+@media(max-width:900px){
+ .studio-plan-grid,.upgrade-plan-grid{grid-template-columns:1fr}
+ .permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ .permission-grid,.permission-grid-rows{grid-template-columns:1fr}
+ .studio-stats{display:grid}
+ .plan-price-grid{grid-template-columns:1fr 1fr}
+}
+
+
+/* Read-only module accounts can view records but cannot see write controls. */
+#content.module-readonly .module-actions,
+#content.module-readonly #bulkTools,
+#content.module-readonly .row-select,
+#content.module-readonly [data-edit],
+#content.module-readonly [data-delete],
+#content.module-readonly [data-status-id]{display:none!important}
+
+#content.module-readonly .assignment-edit-panel{display:none!important}
+
+.billing-cycle-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.billing-cycle-picker button{border:1px solid #34516d;border-radius:10px;padding:12px 8px;background:#0d1c2c;color:#dce8f5;font-weight:800;cursor:pointer}
+.billing-cycle-picker button.active{border-color:#d5ad4d;background:linear-gradient(135deg,#8d6920,#d8b95f);color:#16120a}
+.upgrade-plan-card{display:block;width:100%;text-align:left;color:#fff;cursor:pointer;font:inherit}
+.upgrade-plan-card.selected{outline:2px solid #f0cf71;outline-offset:2px;transform:translateY(-2px)}
+@media(max-width:700px){.billing-cycle-picker{grid-template-columns:1fr}}

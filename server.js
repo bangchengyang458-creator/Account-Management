@@ -63,15 +63,53 @@ async function init() {
   }
 }
 function signToken(user) { return jwt.sign({ id: user.id, username: user.username, role: user.role }, JWT_SECRET, { expiresIn: '12h' }); }
+const PERMISSION_MODULES = ['hr','payroll','finding','chatting','resources','work_numbers','devices','country','holidays','search','assignments','users','audit'];
 function auth(req,res,next) {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i,'') || req.cookies.session;
+  const token = (req.headers.authorization || '').replace(/^Bearer\\s+/i,'') || req.cookies.session;
   if (!token) return res.status(401).json({ error: 'Authentication required.' });
-  try { req.user = jwt.verify(token, JWT_SECRET); next(); } catch { return res.status(401).json({ error: 'Session expired. Please sign in again.' }); }
+  let payload;
+  try { payload = jwt.verify(token, JWT_SECRET); } catch { return res.status(401).json({ error: 'Session expired. Please sign in again.' }); }
+  (async()=>{
+    const q=await pool.query(`SELECT u.*,w.enabled_modules,w.login_expires_at,w.plan_tier,w.billing_cycle,w.telegram_contact,
+      p.employee_limit,p.admin_limit,p.monthly_price,p.yearly_price,p.lifetime_price
+      FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
+      LEFT JOIN plan_catalog p ON p.plan_key=w.plan_tier WHERE u.id=$1`,[payload.id]);
+    if(!q.rowCount||!q.rows[0].active)return res.status(401).json({error:'Account disabled.'});
+    const row=q.rows[0];
+    if(row.role!=='super_admin'&&row.login_expires_at&&new Date(row.login_expires_at)<=new Date())
+      return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
+    req.user={...payload,role:row.role,username:row.username,active:row.active,workspace_id:row.workspace_id,module_permissions:row.module_permissions||{},workspace_modules:Array.isArray(row.enabled_modules)?row.enabled_modules:PERMISSION_MODULES,plan_tier:row.plan_tier||null,billing_cycle:row.billing_cycle||null,login_expires_at:row.login_expires_at||null,telegram_contact:row.telegram_contact||'',employee_limit:row.employee_limit||null,admin_limit:row.admin_limit||null};
+    next();
+  })().catch(next);
 }
 const isPrivileged = req => PRIVILEGED.includes(req.user.role) || req.user.role === 'super_admin';
 function requireAdmin(req,res,next) { if (!['super_admin','admin'].includes(req.user.role)) return res.status(403).json({error:'Administrator permission required.'}); next(); }
+function modulePermission(user,module,write=false){
+  if(user.role==='super_admin')return true;
+  if(user.role==='hr')return module==='hr'&&(Array.isArray(user.workspace_modules)?user.workspace_modules:PERMISSION_MODULES).includes('hr');
+  if(!['admin','editor','viewer'].includes(user.role))return false;
+  if(user.role==='viewer'&&write)return false;
+  const key=String(module||'').startsWith('team_')?'chatting':module;
+  const enabled=Array.isArray(user.workspace_modules)?user.workspace_modules:PERMISSION_MODULES;
+  if(!enabled.includes(key))return false;
+  const entry=(user.module_permissions||{})[key];
+  if(!entry)return false;
+  return write?entry.edit===true:entry.view===true;
+}
+function requireModule(module,write=false){return (req,res,next)=>modulePermission(req.user,module,write)?next():res.status(403).json({error:'This module is not enabled for your studio account.',code:'MODULE_PERMISSION_DENIED'});}
+async function workspaceQuota(workspaceId,role){
+  const q=await pool.query(`SELECT w.plan_tier,p.employee_limit,p.admin_limit,
+    COUNT(*) FILTER(WHERE u.role IN ('hr','editor','viewer'))::int AS employees,
+    COUNT(*) FILTER(WHERE u.role='admin')::int AS admins
+    FROM workspaces w JOIN plan_catalog p ON p.plan_key=w.plan_tier
+    LEFT JOIN users u ON u.workspace_id=w.id WHERE w.id=$1
+    GROUP BY w.id,p.employee_limit,p.admin_limit`,[workspaceId]);
+  if(!q.rowCount)return null;
+  const x=q.rows[0],limit=role==='admin'?x.admin_limit:x.employee_limit,used=role==='admin'?x.admins:x.employees;
+  return {plan_tier:x.plan_tier,limit,used,kind:role==='admin'?'admin':'employee',exceeded:used>=limit};
+}
 async function audit(userId, action, module=null, recordId=null, details={}) { await pool.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)', [userId,action,module,recordId,details]); }
-const safeUser = u => ({ id:u.id, username:u.username, display_name:u.display_name, role:u.role, active:u.active, two_factor_enabled:!!u.totp_enabled });
+const safeUser = u => ({ id:u.id, username:u.username, display_name:u.display_name, role:u.role, active:u.active, two_factor_enabled:!!u.totp_enabled, workspace_id:u.workspace_id||null,module_permissions:u.module_permissions||{},workspace_modules:u.workspace_modules||PERMISSION_MODULES,plan_tier:u.plan_tier||null,billing_cycle:u.billing_cycle||null,login_expires_at:u.login_expires_at||null,telegram_contact:u.telegram_contact||'' });
 function base32Encode(buf){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits=0,value=0,out='';for(const byte of buf){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5;}}if(bits)out+=alphabet[(value<<(5-bits))&31];return out;}
 function base32Decode(str){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits=0,value=0,out=[];for(const c of String(str).replace(/=+$/,'').toUpperCase()){const n=alphabet.indexOf(c);if(n<0)continue;value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}}return Buffer.from(out);}
 function totpCode(secret,at=Date.now()){const key=base32Decode(secret),counter=Math.floor(at/30000),buf=Buffer.alloc(8);buf.writeBigUInt64BE(BigInt(counter));const h=crypto.createHmac('sha1',key).update(buf).digest(),o=h[h.length-1]&15;return String((h.readUInt32BE(o)&0x7fffffff)%1000000).padStart(6,'0');}
@@ -95,6 +133,7 @@ app.post('/api/auth/login', async (req,res) => {
   const result = await pool.query('SELECT * FROM users WHERE username=$1 AND active=TRUE', [String(username).trim()]);
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({error:'Invalid username or password.'});
+  if(user.role!=='super_admin'&&user.workspace_id){const expiry=await pool.query('SELECT login_expires_at FROM workspaces WHERE id=$1',[user.workspace_id]);if(expiry.rows[0]?.login_expires_at&&new Date(expiry.rows[0].login_expires_at)<=new Date())return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});}
   if(user.totp_enabled){const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});return res.json({requires_2fa:true,challenge_token:challenge});}
   const token = signToken(user);
   if(req.body?.isolated===true){await audit(user.id,'login_isolated');return res.json({user:safeUser(user),session_token:token,isolated:true});}
@@ -103,7 +142,7 @@ app.post('/api/auth/login', async (req,res) => {
 });
 app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);if(payload.isolated===true){await audit(u.id,'login_2fa_isolated');return res.json({user:safeUser(u),session_token:token,isolated:true});}res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});await audit(u.id,'login_2fa');res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});
 app.post('/api/auth/logout', (req,res) => { if(req.body?.isolated===true)return res.json({ok:true,isolated:true});res.clearCookie('session');res.json({ok:true}); });
-app.get('/api/auth/me', auth, async (req,res) => { const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[req.user.id]); if(!r.rowCount) return res.status(401).json({error:'Account disabled.'}); res.json({user:safeUser(r.rows[0])}); });
+app.get('/api/auth/me', auth, async (req,res) => { const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[req.user.id]); if(!r.rowCount) return res.status(401).json({error:'Account disabled.'}); res.json({user:{...safeUser(r.rows[0]),workspace_modules:req.user.workspace_modules,plan_tier:req.user.plan_tier,billing_cycle:req.user.billing_cycle,login_expires_at:req.user.login_expires_at,telegram_contact:req.user.telegram_contact}}); });
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{const r=await pool.query('SELECT totp_enabled FROM users WHERE id=$1',[req.user.id]);res.json({enabled:!!r.rows[0]?.totp_enabled});});
 app.post('/api/auth/2fa/setup',auth,async(req,res)=>{const r=await pool.query('SELECT username FROM users WHERE id=$1',[req.user.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[encryptValue(secret),req.user.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:260,margin:2});res.json({secret,otpauth_url,qr_data_url});});
 app.post('/api/auth/2fa/enable',auth,async(req,res)=>{const r=await pool.query('SELECT totp_pending_secret FROM users WHERE id=$1',[req.user.id]);const secret=r.rows[0]?.totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check your device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_enabled');res.json({ok:true});});
@@ -112,19 +151,141 @@ app.patch('/api/users/:id/password',auth,async(req,res)=>{const id=Number(req.pa
 app.post('/api/users/:id/2fa/setup',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can initialize another user 2FA.'});const r=await pool.query('SELECT id,username,totp_enabled FROM users WHERE id=$1',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});if(r.rows[0].totp_enabled)return res.status(409).json({error:'This user already has 2FA enabled. Reset the existing binding first.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1,updated_at=NOW() WHERE id=$2',[encryptValue(secret),req.params.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:280,margin:2});await audit(req.user.id,'2fa_admin_setup_started',null,null,{target_user_id:Number(req.params.id)});res.json({secret,otpauth_url,qr_data_url});});
 app.post('/api/users/:id/2fa/enable',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can verify employee 2FA setup.'});const r=await pool.query('SELECT username,totp_pending_secret,totp_enabled FROM users WHERE id=$1',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=r.rows[0].totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check the employee device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.params.id]);await audit(req.user.id,'2fa_admin_enabled',null,null,{target_user_id:Number(req.params.id)});res.json({ok:true});});
 app.patch('/api/users/:id/2fa/reset',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can reset another user 2FA.'});const r=await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE,updated_at=NOW() WHERE id=$1 RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});await audit(req.user.id,'2fa_admin_reset',null,null,{target_user_id:Number(req.params.id)});res.json({ok:true});});
-app.post('/api/users', auth, requireAdmin, async (req,res) => {
+function cleanPermissions(input,allowed){
+  const out={};
+  const source=input&&typeof input==='object'?input:{};
+  for(const key of allowed){
+    const raw=source[key];
+    if(raw&&typeof raw==='object'){
+      const edit=raw.edit===true;
+      const view=raw.view===true||edit;
+      if(view)out[key]={view:true,edit};
+    }
+  }
+  return out;
+}
+app.get('/api/plans',auth,async(req,res)=>{
+  if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can manage plan pricing.'});
+  const r=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+  res.json({plans:r.rows});
+});
+app.patch('/api/plans',auth,async(req,res)=>{
+  if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can update plan pricing.'});
+  const plans=Array.isArray(req.body?.plans)?req.body.plans:[];
+  if(plans.length!==3)return res.status(400).json({error:'Exactly three plan levels are required.'});
+  for(const p of plans){
+    if(!['starter','professional','business'].includes(p.plan_key))return res.status(400).json({error:'Invalid plan level.'});
+    const nums=['monthly_price','yearly_price','lifetime_price','employee_limit','admin_limit'].map(k=>Number(p[k]));
+    if(nums.some(n=>!Number.isFinite(n)||n<0)||!Number.isInteger(nums[3])||!Number.isInteger(nums[4])||nums[3]<1||nums[4]<1)
+      return res.status(400).json({error:'Plan prices and account limits must be valid non-negative values; account limits must be positive integers.'});
+  }
+  for(const p of plans)await pool.query(`UPDATE plan_catalog SET monthly_price=$1,yearly_price=$2,lifetime_price=$3,employee_limit=$4,admin_limit=$5,updated_at=NOW() WHERE plan_key=$6`,
+    [Number(p.monthly_price),Number(p.yearly_price),Number(p.lifetime_price),Number(p.employee_limit),Number(p.admin_limit),p.plan_key]);
+  const r=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+  await audit(req.user.id,'plan_catalog_updated','studios',null,{});
+  res.json({plans:r.rows});
+});
+app.get('/api/studios',auth,async(req,res)=>{
+  if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can manage studios.'});
+  const [w,p]=await Promise.all([
+    pool.query(`SELECT w.*,u.username AS admin_username,u.display_name AS admin_name,
+      p.employee_limit,p.admin_limit,p.monthly_price,p.yearly_price,p.lifetime_price,
+      (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role IN ('hr','editor','viewer')) AS employee_count,
+      (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role='admin') AS admin_count
+      FROM workspaces w JOIN users u ON u.id=w.owner_user_id JOIN plan_catalog p ON p.plan_key=w.plan_tier ORDER BY w.created_at DESC`),
+    pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END")
+  ]);
+  res.json({studios:w.rows,plans:p.rows,modules:PERMISSION_MODULES});
+});
+app.patch('/api/studios/:id',auth,async(req,res)=>{
+  if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can update studio settings.'});
+  const id=Number(req.params.id),body=req.body||{};
+  const current=await pool.query('SELECT * FROM workspaces WHERE id=$1',[id]);
+  if(!current.rowCount)return res.status(404).json({error:'Studio not found.'});
+  const tier=['starter','professional','business'].includes(body.plan_tier)?body.plan_tier:current.rows[0].plan_tier;
+  const cycle=['monthly','yearly','lifetime'].includes(body.billing_cycle)?body.billing_cycle:current.rows[0].billing_cycle;
+  let expires=current.rows[0].login_expires_at;
+  const valid=String(body.validity||'');
+  const durations={'10s':10000,'1d':86400000,'7d':604800000,'1m':2592000000,'3m':7776000000,'6m':15552000000,'1y':31536000000,'lifetime':null};
+  if(Object.prototype.hasOwnProperty.call(durations,valid))expires=durations[valid]===null?null:new Date(Date.now()+durations[valid]);
+  else if(body.login_expires_at!==undefined){expires=body.login_expires_at?new Date(body.login_expires_at):null;if(expires&&Number.isNaN(expires.getTime()))return res.status(400).json({error:'Invalid administrator login expiry date.'});}
+  const modules=Array.isArray(body.enabled_modules)?[...new Set(body.enabled_modules.map(String).filter(x=>PERMISSION_MODULES.includes(x)))]:current.rows[0].enabled_modules;
+  const name=String(body.name||current.rows[0].name).trim().slice(0,120)||'Workforce Studio';
+  const telegram=String(body.telegram_contact??current.rows[0].telegram_contact??'').trim().slice(0,160);
+  const r=await pool.query(`UPDATE workspaces SET name=$1,plan_tier=$2,billing_cycle=$3,login_expires_at=$4,telegram_contact=$5,enabled_modules=$6::jsonb,updated_at=NOW() WHERE id=$7 RETURNING *`,
+    [name,tier,cycle,expires,telegram,JSON.stringify(modules),id]);
+  const ownerPerms=Object.fromEntries(modules.map(k=>[k,{view:true,edit:true}]));
+  await pool.query('UPDATE users SET module_permissions=$1::jsonb,updated_at=NOW() WHERE id=$2',[JSON.stringify(ownerPerms),r.rows[0].owner_user_id]);
+  await audit(req.user.id,'studio_settings_updated','studios',id,{plan_tier:tier,billing_cycle:cycle,login_expires_at:expires,enabled_modules:modules});
+  res.json({studio:r.rows[0]});
+});
+app.get('/api/studio/limits',auth,async(req,res)=>{
+  if(!req.user.workspace_id)return res.json({workspace:null,plans:[]});
+  const [w,p]=await Promise.all([
+    pool.query(`SELECT w.id,w.name,w.plan_tier,w.billing_cycle,w.login_expires_at,w.telegram_contact,
+      c.employee_limit,c.admin_limit,c.monthly_price,c.yearly_price,c.lifetime_price,
+      (SELECT COUNT(*)::int FROM users u WHERE u.workspace_id=w.id AND u.role IN ('hr','editor','viewer')) AS employee_count,
+      (SELECT COUNT(*)::int FROM users u WHERE u.workspace_id=w.id AND u.role='admin') AS admin_count
+      FROM workspaces w JOIN plan_catalog c ON c.plan_key=w.plan_tier WHERE w.id=$1`,[req.user.workspace_id]),
+    pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END")
+  ]);
+  res.json({workspace:w.rows[0]||null,plans:p.rows});
+});
+app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (req,res) => {
   const {username,display_name,password,role='hr'}=req.body||{};
   if(!username||!display_name||!password||password.length<12) return res.status(400).json({error:'Username, display name and a password of at least 12 characters are required.'});
   if(!['admin','editor','viewer','hr'].includes(role)) return res.status(400).json({error:'Invalid role.'});
-  if(req.user.role!=='super_admin' && role==='admin') return res.status(403).json({error:'Only Super Admin can create administrators.'});
-  try { const hash=await bcrypt.hash(password,12); const r=await pool.query('INSERT INTO users(username,display_name,password_hash,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name,role,active',[username,display_name,hash,role]); await audit(req.user.id,'user_created',null,null,{username,role}); res.status(201).json({user:r.rows[0]}); } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Username already exists.'}); throw e; }
+  if(req.user.role!=='super_admin'&&!req.user.workspace_id)return res.status(403).json({error:'Your account is not assigned to a studio.'});
+  let workspaceId=req.user.workspace_id||null;
+  if(req.user.role!=='super_admin'){
+    const quota=await workspaceQuota(workspaceId,role);
+    if(!quota||quota.exceeded){
+      const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+      return res.status(402).json({error:`Your ${quota?.plan_tier||'current'} plan allows ${quota?.limit??0} ${quota?.kind||'accounts'}. Upgrade your plan to create more.`,upgrade_required:true,quota,plans:plans.rows,telegram_contact:req.user.telegram_contact||''});
+    }
+  }
+  const available=req.user.role==='super_admin'?PERMISSION_MODULES:(req.user.workspace_modules||[]).filter(k=>modulePermission(req.user,k,false));
+  if(role==='hr'&&!available.includes('hr'))return res.status(403).json({error:'HR Management is not enabled for this studio.'});
+  const permissions=cleanPermissions(req.body?.module_permissions,available);
+  if(role==='viewer')for(const key of Object.keys(permissions))permissions[key].edit=false;
+  if(req.user.role==='admin'){
+    for(const key of Object.keys(permissions)){
+      if(req.user.module_permissions?.[key]?.edit!==true)permissions[key].edit=false;
+      if(!permissions[key].edit&&permissions[key].view!==true)delete permissions[key];
+    }
+  }
+  if(req.user.role==='super_admin'&&role==='admin'&&!Object.keys(permissions).length)
+    return res.status(400).json({error:'Select at least one module permission for this studio administrator.'});
+  if(req.user.role==='admin'&&['admin','editor','viewer'].includes(role)&&!Object.keys(permissions).length)
+    return res.status(400).json({error:'Select at least one module permission for this account.'});
+  try {
+    const hash=await bcrypt.hash(password,12);
+    const r=await pool.query(`INSERT INTO users(username,display_name,password_hash,role,workspace_id,module_permissions)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,username,display_name,role,active,workspace_id,module_permissions`,
+      [String(username).trim(),String(display_name).trim(),hash,role,workspaceId,JSON.stringify(permissions)]);
+    if(role==='admin'&&req.user.role==='super_admin'){
+      const selected=Object.keys(permissions);
+      const ws=await pool.query(`INSERT INTO workspaces(owner_user_id,name,enabled_modules) VALUES($1,$2,$3::jsonb) RETURNING id`,
+        [r.rows[0].id,`${String(display_name).trim()} Studio`,JSON.stringify(selected)]);
+      workspaceId=ws.rows[0].id;
+      await pool.query('UPDATE users SET workspace_id=$1 WHERE id=$2',[workspaceId,r.rows[0].id]);
+    }
+    await audit(req.user.id,'user_created',null,null,{username,role,workspace_id:workspaceId});
+    res.status(201).json({user:{...r.rows[0],workspace_id:workspaceId}});
+  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Username already exists.'}); throw e; }
 });
-app.get('/api/users', auth, requireAdmin, async (_req,res)=>{ const r=await pool.query('SELECT id,username,display_name,role,active,totp_enabled AS two_factor_enabled,created_at FROM users ORDER BY created_at DESC'); res.json({users:r.rows}); });
-app.post('/api/users/:id/login-link',auth,async(req,res)=>{
+app.get('/api/users', auth, requireModule('users',false), async (req,res)=>{
+  const where=req.user.role==='super_admin'?'':' WHERE workspace_id=$1';
+  const args=req.user.role==='super_admin'?[]:[req.user.workspace_id];
+  const r=await pool.query(`SELECT id,username,display_name,role,active,totp_enabled AS two_factor_enabled,created_at,workspace_id,module_permissions FROM users${where} ORDER BY created_at DESC`,args);
+  res.json({users:r.rows});
+});
+app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,res)=>{
   if(!['super_admin','admin'].includes(req.user.role))return res.status(403).json({error:'Administrator permission required.'});
-  const r=await pool.query('SELECT id,username,role,active FROM users WHERE id=$1',[req.params.id]);
+  const r=await pool.query('SELECT id,username,role,active,workspace_id FROM users WHERE id=$1',[req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'User not found.'});
   const target=r.rows[0];
+  if(req.user.role!=='super_admin'&&Number(target.workspace_id)!==Number(req.user.workspace_id))return res.status(403).json({error:'You cannot generate a login link outside your studio.'});
   if(target.role==='super_admin'||(req.user.role!=='super_admin'&&target.role==='admin'))return res.status(403).json({error:'You cannot generate a login link for this administrator account.'});
   if(!target.active)return res.status(400).json({error:'This account is disabled. Enable it before generating a login link.'});
   const baseUrl=String(process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`).replace(/\/+$/,'');
@@ -132,10 +293,39 @@ app.post('/api/users/:id/login-link',auth,async(req,res)=>{
   await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});
   res.json({url,username:target.username});
 });
-app.patch('/api/users/:id', auth, requireAdmin, async (req,res)=>{ const {active,role,display_name,password}=req.body||{}; const target=await pool.query('SELECT * FROM users WHERE id=$1',[req.params.id]); if(!target.rowCount) return res.status(404).json({error:'User not found.'}); if(req.user.role!=='super_admin' && target.rows[0].role==='super_admin') return res.status(403).json({error:'Cannot modify Super Admin.'}); if(target.rows[0].role==='super_admin' && active===false) return res.status(400).json({error:'Super Admin cannot be disabled here.'}); const fields=[],vals=[]; const add=(k,v)=>{vals.push(v);fields.push(`${k}=$${vals.length}`)}; if(typeof active==='boolean') add('active',active); if(display_name) add('display_name',display_name); if(role && ['admin','editor','viewer','hr'].includes(role)) add('role',role); if(password){if(password.length<12)return res.status(400).json({error:'Password must be at least 12 characters.'});add('password_hash',await bcrypt.hash(password,12));} if(!fields.length)return res.status(400).json({error:'No valid changes.'}); vals.push(req.params.id); const r=await pool.query(`UPDATE users SET ${fields.join(',')},updated_at=NOW() WHERE id=$${vals.length} RETURNING id,username,display_name,role,active`,vals); await audit(req.user.id,'user_updated',null,null,{target_user_id:Number(req.params.id)});res.json({user:r.rows[0]}); });
+app.patch('/api/users/:id', auth, requireAdmin, requireModule('users',true), async (req,res)=>{
+  const {active,role,display_name,password,module_permissions}=req.body||{};
+  const target=await pool.query('SELECT * FROM users WHERE id=$1',[req.params.id]);
+  if(!target.rowCount)return res.status(404).json({error:'User not found.'});
+  const existing=target.rows[0];
+  if(req.user.role!=='super_admin'&&(existing.role==='super_admin'||Number(existing.workspace_id)!==Number(req.user.workspace_id)))
+    return res.status(403).json({error:'You cannot modify an account outside your studio.'});
+  if(existing.role==='super_admin'&&active===false)return res.status(400).json({error:'Super Admin cannot be disabled here.'});
+  const fields=[],vals=[];const add=(k,v)=>{vals.push(v);fields.push(`${k}=$${vals.length}`)};
+  if(typeof active==='boolean')add('active',active);
+  if(display_name)add('display_name',String(display_name).slice(0,120));
+  if(role&&['admin','editor','viewer','hr'].includes(role)){
+    if(req.user.role!=='super_admin'&&role==='admin'&&existing.role!=='admin')return res.status(403).json({error:'Only Super Admin can change an account to administrator.'});
+    add('role',role);
+  }
+  if(password){if(password.length<12)return res.status(400).json({error:'Password must be at least 12 characters.'});add('password_hash',await bcrypt.hash(password,12));}
+  if(module_permissions!==undefined){
+    const allowed=req.user.role==='super_admin'?PERMISSION_MODULES:(req.user.workspace_modules||[]).filter(k=>modulePermission(req.user,k,false));
+    const perms=cleanPermissions(module_permissions,allowed);
+    if(req.user.role==='admin')for(const key of Object.keys(perms))if(req.user.module_permissions?.[key]?.edit!==true)perms[key].edit=false;
+    if(existing.role==='viewer')for(const key of Object.keys(perms))perms[key].edit=false;
+    if(!Object.keys(perms).length)return res.status(400).json({error:'Select at least one module permission.'});
+    add('module_permissions',JSON.stringify(perms));
+  }
+  if(!fields.length)return res.status(400).json({error:'No valid changes.'});
+  vals.push(req.params.id);
+  const r=await pool.query(`UPDATE users SET ${fields.join(',')},updated_at=NOW() WHERE id=$${vals.length} RETURNING id,username,display_name,role,active,workspace_id,module_permissions`,vals);
+  await audit(req.user.id,'user_updated',null,null,{target_user_id:Number(req.params.id)});
+  res.json({user:r.rows[0]});
+});
 
-// Standard module access. HR users can only access their own HR records; other roles are permission-gated.
-function canAccessModule(user,module,write=false){ if(user.role==='super_admin'||user.role==='admin') return true; if(module==='hr') return user.role==='hr'; if(/^team_\d+$/.test(String(module||''))) return write?user.role==='editor':['editor','viewer'].includes(user.role); if(write) return user.role==='editor'; return ['editor','viewer'].includes(user.role); }
+// Standard module access. Super Admin bypasses the workspace permission matrix.
+function canAccessModule(user,module,write=false){return modulePermission(user,module,write);}
 
 // Parse CSV/XLS/XLSX uploads in memory. No files are persisted on Railway.
 app.post('/api/import/parse/:module', auth, express.raw({type:'application/octet-stream',limit:'15mb'}), async (req,res)=>{
@@ -196,10 +386,10 @@ app.post('/api/public/hr/:token/records',async(req,res)=>{const s=await getShare
 app.patch('/api/public/hr/:token/records/:id',async(req,res)=>{const s=await getShare(req,res);if(!s)return res.status(404).json({error:'This HR link is invalid, expired or revoked.'});if(!s.can_edit)return res.status(403).json({error:'This link is view-only.'});const existing=await pool.query("SELECT * FROM records WHERE id=$1 AND module='hr'",[req.params.id]);if(!existing.rowCount)return res.status(404).json({error:'Record not found.'});const row=existing.rows[0];const allowed=s.owner_record_id?(Number(row.id)===Number(s.owner_record_id)||String(row.data?.hr_profile_record_id||'')===String(s.owner_record_id)):Number(row.owner_user_id)===Number(s.owner_user_id);if(!allowed)return res.status(404).json({error:'Record not found.'});const data=req.body?.data;if(!data||typeof data!=='object')return res.status(400).json({error:'Record data is required.'});const merged={...(row.data||{}),...data};if(s.owner_record_id)merged.hr_profile_record_id=String(s.owner_record_id);const title=String(req.body?.title||merged.nickname||merged.name||row.title).slice(0,240);const r=await pool.query("UPDATE records SET title=$1,data=$2,updated_at=NOW(),updated_by=$3 WHERE id=$4 RETURNING id,module,title,data,created_at,updated_at",[title,protectData(merged),s.created_by,req.params.id]);res.json({record:publicRecord(r.rows[0],'hr')});});
 
 
-app.get('/api/search',auth,async(req,res)=>{const q=String(req.query.q||'').trim();if(q.length<2)return res.json({results:[]});const pattern=`%${q}%`;const args=[pattern,pattern,pattern];let sql="SELECT id,module,title,data,owner_user_id,updated_at FROM records WHERE (title ILIKE $1 OR data::text ILIKE $2 OR module ILIKE $3)";if(req.user.role==='hr'){sql+=' AND (module<>\'hr\' OR owner_user_id=$4)';args.push(req.user.id);} else if(!['super_admin','admin'].includes(req.user.role)){sql+=" AND module<>'hr'";}sql+=' ORDER BY updated_at DESC LIMIT 100';const r=await pool.query(sql,args);res.json({results:r.rows.map(x=>publicRecord(x,req.user.role))});});
-app.get('/api/teams',auth,async(req,res)=>{const r=await pool.query('SELECT id,name,created_at FROM custom_teams ORDER BY created_at,id');res.json({teams:r.rows});});
-app.post('/api/teams',auth,requireAdmin,async(req,res)=>{const name=String(req.body?.name||'').trim();if(!name||name.length>80)return res.status(400).json({error:'Team name is required (maximum 80 characters).'});try{const r=await pool.query('INSERT INTO custom_teams(name,created_by) VALUES($1,$2) RETURNING id,name,created_at',[name,req.user.id]);await audit(req.user.id,'team_created','team_'+r.rows[0].id,null,{name});res.status(201).json({team:r.rows[0]});}catch(e){if(e.code==='23505')return res.status(409).json({error:'A team with this name already exists.'});throw e;}});
-app.delete('/api/teams/:id',auth,requireAdmin,async(req,res)=>{const id=Number(req.params.id);const t=await pool.query('SELECT id,name FROM custom_teams WHERE id=$1',[id]);if(!t.rowCount)return res.status(404).json({error:'Team not found.'});const module='team_'+id;const count=await pool.query('SELECT COUNT(*)::int AS n FROM records WHERE module=$1',[module]);if(count.rows[0].n)return res.status(409).json({error:'This team still has records. Move or delete its records before deleting the team.'});await pool.query('DELETE FROM custom_teams WHERE id=$1',[id]);await audit(req.user.id,'team_deleted',module,null,{name:t.rows[0].name});res.json({ok:true});});
+app.get('/api/search',auth,async(req,res)=>{if(!modulePermission(req.user,'search',false))return res.status(403).json({error:'Global Search is not enabled for this studio.'});const q=String(req.query.q||'').trim();if(q.length<2)return res.json({results:[]});const pattern=`%${q}%`;const args=[pattern,pattern,pattern];let sql="SELECT id,module,title,data,owner_user_id,updated_at FROM records WHERE (title ILIKE $1 OR data::text ILIKE $2 OR module ILIKE $3)";if(req.user.role==='hr'){sql+=' AND module=\'hr\' AND owner_user_id=$4';args.push(req.user.id);}else if(req.user.role!=='super_admin'){const allowed=PERMISSION_MODULES.filter(k=>modulePermission(req.user,k,false));if(!allowed.length)return res.json({results:[]});sql+=' AND module=ANY($4::text[])';args.push(allowed);}sql+=' ORDER BY updated_at DESC LIMIT 100';const r=await pool.query(sql,args);res.json({results:r.rows.map(x=>publicRecord(x,req.user.role))});});
+app.get('/api/teams',auth,requireModule('chatting',false),async(req,res)=>{const r=await pool.query('SELECT id,name,created_at FROM custom_teams ORDER BY created_at,id');res.json({teams:r.rows});});
+app.post('/api/teams',auth,requireAdmin,requireModule('chatting',true),async(req,res)=>{const name=String(req.body?.name||'').trim();if(!name||name.length>80)return res.status(400).json({error:'Team name is required (maximum 80 characters).'});try{const r=await pool.query('INSERT INTO custom_teams(name,created_by) VALUES($1,$2) RETURNING id,name,created_at',[name,req.user.id]);await audit(req.user.id,'team_created','team_'+r.rows[0].id,null,{name});res.status(201).json({team:r.rows[0]});}catch(e){if(e.code==='23505')return res.status(409).json({error:'A team with this name already exists.'});throw e;}});
+app.delete('/api/teams/:id',auth,requireAdmin,requireModule('chatting',true),async(req,res)=>{const id=Number(req.params.id);const t=await pool.query('SELECT id,name FROM custom_teams WHERE id=$1',[id]);if(!t.rowCount)return res.status(404).json({error:'Team not found.'});const module='team_'+id;const count=await pool.query('SELECT COUNT(*)::int AS n FROM records WHERE module=$1',[module]);if(count.rows[0].n)return res.status(409).json({error:'This team still has records. Move or delete its records before deleting the team.'});await pool.query('DELETE FROM custom_teams WHERE id=$1',[id]);await audit(req.user.id,'team_deleted',module,null,{name:t.rows[0].name});res.json({ok:true});});
 
 function monthsEmployed(dateValue, now=new Date()){
   if(!dateValue)return 0;
@@ -209,7 +399,7 @@ function monthsEmployed(dateValue, now=new Date()){
   if(now.getUTCDate()<start.getUTCDate())months--;
   return Math.max(0,months);
 }
-app.get('/api/payroll',auth,requireAdmin,async(req,res)=>{
+app.get('/api/payroll',auth,requireModule('payroll',false),async(req,res)=>{
   const q=await pool.query(`SELECT p.*,COALESCE(NULLIF(r.data->>'join_date',''),p.employment_date::text) AS current_join_date,
     COALESCE(NULLIF(r.data->>'nickname',''),NULLIF(r.data->>'name',''),p.employee_nickname) AS current_nickname,
     COALESCE(NULLIF(r.data->>'position',''),p.employee_position) AS current_position
@@ -217,7 +407,7 @@ app.get('/api/payroll',auth,requireAdmin,async(req,res)=>{
     ORDER BY p.updated_at DESC,p.id DESC`);
   res.json({entries:q.rows.map(x=>({...x,employment_date:x.current_join_date||null,employee_nickname:x.current_nickname||'',employee_position:x.current_position||'',months_employed:monthsEmployed(x.current_join_date),total_salary:Number(x.base_salary)+Number(x.commission)+Number(x.bonus)-Number(x.fine)}))});
 });
-app.post('/api/payroll',auth,requireAdmin,async(req,res)=>{
+app.post('/api/payroll',auth,requireModule('payroll',true),async(req,res)=>{
   const {hr_record_id,base_salary=0,commission=0,bonus=0,fine=0,remarks=''}=req.body||{};
   const hr=await pool.query("SELECT id,data,title FROM records WHERE id=$1 AND module='hr'",[hr_record_id]);
   if(!hr.rowCount)return res.status(400).json({error:'Select a valid HR employee record.'});
@@ -233,7 +423,7 @@ app.post('/api/payroll',auth,requireAdmin,async(req,res)=>{
   await audit(req.user.id,'payroll_created','payroll',q.rows[0].id,{hr_record_id:Number(hr_record_id)});
   res.status(201).json({entry:q.rows[0]});
 });
-app.patch('/api/payroll/:id',auth,requireAdmin,async(req,res)=>{
+app.patch('/api/payroll/:id',auth,requireModule('payroll',true),async(req,res)=>{
   const {hr_record_id,base_salary=0,commission=0,bonus=0,fine=0,remarks=''}=req.body||{};
   const hr=await pool.query("SELECT id,data,title FROM records WHERE id=$1 AND module='hr'",[hr_record_id]);
   if(!hr.rowCount)return res.status(400).json({error:'Select a valid HR employee record.'});
@@ -246,7 +436,7 @@ app.patch('/api/payroll/:id',auth,requireAdmin,async(req,res)=>{
   await audit(req.user.id,'payroll_updated','payroll',Number(req.params.id),{hr_record_id:Number(hr_record_id)});
   res.json({entry:q.rows[0]});
 });
-app.delete('/api/payroll/:id',auth,requireAdmin,async(req,res)=>{
+app.delete('/api/payroll/:id',auth,requireModule('payroll',true),async(req,res)=>{
   const q=await pool.query('DELETE FROM payroll_entries WHERE id=$1 RETURNING id',[req.params.id]);
   if(!q.rowCount)return res.status(404).json({error:'Payroll record not found.'});
   await audit(req.user.id,'payroll_deleted','payroll',Number(req.params.id));
@@ -254,11 +444,11 @@ app.delete('/api/payroll/:id',auth,requireAdmin,async(req,res)=>{
 });
 
 app.get('/api/stats',auth,async(req,res)=>{if(!['super_admin','admin'].includes(req.user.role))return res.status(403).json({error:'Administrator permission required.'});const users=await pool.query("SELECT COUNT(*)::int AS employees FROM users WHERE role IN ('hr','editor','viewer') AND active=TRUE");const totals=await pool.query("SELECT module,COUNT(*)::int AS count FROM records GROUP BY module");const rows=await pool.query("SELECT CASE WHEN lower(COALESCE(data->>'status','')) IN ('normal','正常') THEN 'normal' WHEN lower(COALESCE(data->>'status','')) IN ('abnormal','不正常','异常') THEN 'abnormal' ELSE COALESCE(NULLIF(data->>'status',''),'unspecified') END AS status,COUNT(*)::int AS count FROM records WHERE module IN ('resources','work_numbers','chatting','finding') GROUP BY 1");const usage=await pool.query("SELECT CASE WHEN lower(COALESCE(data->>'usage_status','')) IN ('in_use','in use','使用中') THEN 'in_use' WHEN lower(COALESCE(data->>'usage_status','')) IN ('available','unused','未使用') THEN 'available' ELSE COALESCE(NULLIF(data->>'usage_status',''),'unspecified') END AS status,COUNT(*)::int AS count FROM records WHERE module IN ('resources','work_numbers','chatting','finding') GROUP BY 1");const hr=await pool.query("SELECT COUNT(*)::int AS total,COALESCE(SUM(NULLIF(data->>'effective','')::numeric),0)::int AS effective FROM records WHERE module='hr'");const finding=await pool.query("SELECT COUNT(DISTINCT COALESCE(NULLIF(BTRIM(data->>'employee_id'),''),id::text))::int AS people,COUNT(DISTINCT COALESCE(NULLIF(BTRIM(data->>'employee_id'),''),id::text))::int AS effective FROM records WHERE module='finding'");const accountRecords=await pool.query("SELECT COUNT(*)::int AS total FROM records WHERE module IN ('finding','chatting','resources','work_numbers')");const chatting=await pool.query("SELECT COUNT(DISTINCT COALESCE(NULLIF(BTRIM(data->>'employee_id'),''),id::text))::int AS people,COUNT(*)::int AS accounts FROM records WHERE module='chatting'");const findingAccounts=await pool.query("SELECT COUNT(*)::int AS accounts FROM records WHERE module='finding'");const teams=await pool.query('SELECT t.id,t.name,COUNT(r.id)::int AS accounts,COUNT(DISTINCT COALESCE(NULLIF(BTRIM(r.data->>\'employee_id\'),\'\'),r.id::text))::int AS people FROM custom_teams t LEFT JOIN records r ON r.module=\'team_\'||t.id GROUP BY t.id,t.name ORDER BY t.created_at,t.id');res.json({teams:teams.rows,employees:users.rows[0].employees,hr:hr.rows[0],finding:{...finding.rows[0],accounts:findingAccounts.rows[0].accounts},chatting:chatting.rows[0],account_records:accountRecords.rows[0].total,modules:Object.fromEntries(totals.rows.map(x=>[x.module,x.count])),status:Object.fromEntries(rows.rows.map(x=>[x.status||'unspecified',x.count])),usage:Object.fromEntries(usage.rows.map(x=>[x.status||'unspecified',x.count]))});});
-app.post('/api/assignments',auth,async(req,res)=>{if(!['super_admin','admin','editor'].includes(req.user.role))return res.status(403).json({error:'No permission.'});let {record_id,assigned_to,team='',device='',status='in_use',notes='',platform_nickname=''}=req.body||{};if(platform_nickname)platform_nickname=canonicalPlatformValue(platform_nickname);if(!record_id||!assigned_to)return res.status(400).json({error:'Record and assignee are required.'});try{const r=await pool.query('INSERT INTO assignments(record_id,assigned_to,team,device,status,notes,created_by,platform_nickname) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(record_id) DO UPDATE SET assigned_to=EXCLUDED.assigned_to,team=EXCLUDED.team,device=EXCLUDED.device,status=EXCLUDED.status,notes=EXCLUDED.notes,platform_nickname=EXCLUDED.platform_nickname RETURNING *',[record_id,assigned_to,team,device,status,notes,req.user.id,platform_nickname]);await audit(req.user.id,'assignment_updated',null,record_id,{assigned_to,team,device,status});res.json({assignment:r.rows[0]});}catch(e){if(e.code==='23503')return res.status(404).json({error:'Record not found.'});throw e;}});
-app.get('/api/assignments',auth,async(req,res)=>{const r=await pool.query('SELECT a.*,r.module,r.title,r.data FROM assignments a JOIN records r ON r.id=a.record_id ORDER BY a.created_at DESC');res.json({assignments:r.rows});});
-app.get('/api/records/:module/:id/comments',auth,async(req,res)=>{const r=await pool.query('SELECT c.*,u.display_name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.module=$1 AND c.record_id=$2 ORDER BY c.created_at',[req.params.module,req.params.id]);res.json({comments:r.rows});});
-app.post('/api/records/:module/:id/comments',auth,async(req,res)=>{const body=String(req.body?.body||'').trim();if(!body||body.length>3000)return res.status(400).json({error:'Comment must be between 1 and 3000 characters.'});const check=await pool.query('SELECT id,owner_user_id FROM records WHERE id=$1 AND module=$2',[req.params.id,req.params.module]);if(!check.rowCount)return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&req.user.role==='hr'&&Number(check.rows[0].owner_user_id)!==Number(req.user.id))return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&!['super_admin','admin','hr'].includes(req.user.role))return res.status(403).json({error:'No access.'});const r=await pool.query('INSERT INTO comments(module,record_id,user_id,body) VALUES($1,$2,$3,$4) RETURNING *',[req.params.module,req.params.id,req.user.id,body]);res.status(201).json({comment:r.rows[0]});});
-app.get('/api/audit',auth,requireAdmin,async(req,res)=>{const r=await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC');res.json({logs:r.rows});});
+app.post('/api/assignments',auth,async(req,res)=>{let {record_id,assigned_to,team='',device='',status='in_use',notes='',platform_nickname=''}=req.body||{};if(platform_nickname)platform_nickname=canonicalPlatformValue(platform_nickname);if(!record_id||!assigned_to)return res.status(400).json({error:'Record and assignee are required.'});const source=await pool.query('SELECT module FROM records WHERE id=$1',[record_id]);if(!source.rowCount)return res.status(404).json({error:'Record not found.'});if(!canAccessModule(req.user,'assignments',true)||!canAccessModule(req.user,source.rows[0].module,true))return res.status(403).json({error:'No assignment permission for this module.'});try{const r=await pool.query('INSERT INTO assignments(record_id,assigned_to,team,device,status,notes,created_by,platform_nickname) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(record_id) DO UPDATE SET assigned_to=EXCLUDED.assigned_to,team=EXCLUDED.team,device=EXCLUDED.device,status=EXCLUDED.status,notes=EXCLUDED.notes,platform_nickname=EXCLUDED.platform_nickname RETURNING *',[record_id,assigned_to,team,device,status,notes,req.user.id,platform_nickname]);await audit(req.user.id,'assignment_updated',null,record_id,{assigned_to,team,device,status});res.json({assignment:r.rows[0]});}catch(e){if(e.code==='23503')return res.status(404).json({error:'Record not found.'});throw e;}});
+app.get('/api/assignments',auth,async(req,res)=>{const r=await pool.query('SELECT a.*,r.module,r.title,r.data FROM assignments a JOIN records r ON r.id=a.record_id ORDER BY a.created_at DESC');res.json({assignments:r.rows.filter(x=>canAccessModule(req.user,'assignments',false)&&canAccessModule(req.user,x.module,false))});});
+app.get('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccessModule(req.user,req.params.module,false))return res.status(403).json({error:'No module permission.'});const r=await pool.query('SELECT c.*,u.display_name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.module=$1 AND c.record_id=$2 ORDER BY c.created_at',[req.params.module,req.params.id]);res.json({comments:r.rows});});
+app.post('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccessModule(req.user,req.params.module,true))return res.status(403).json({error:'No edit permission.'});const body=String(req.body?.body||'').trim();if(!body||body.length>3000)return res.status(400).json({error:'Comment must be between 1 and 3000 characters.'});const check=await pool.query('SELECT id,owner_user_id FROM records WHERE id=$1 AND module=$2',[req.params.id,req.params.module]);if(!check.rowCount)return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&req.user.role==='hr'&&Number(check.rows[0].owner_user_id)!==Number(req.user.id))return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&!['super_admin','admin','hr'].includes(req.user.role))return res.status(403).json({error:'No access.'});const r=await pool.query('INSERT INTO comments(module,record_id,user_id,body) VALUES($1,$2,$3,$4) RETURNING *',[req.params.module,req.params.id,req.user.id,body]);res.status(201).json({comment:r.rows[0]});});
+app.get('/api/audit',auth,requireModule('audit',false),async(req,res)=>{const r=req.user.role==='super_admin'?await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC'):await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE u.workspace_id=$1 ORDER BY a.created_at DESC',[req.user.workspace_id]);res.json({logs:r.rows});});
 app.get('/user-login/:username',(req,res)=>{
   res.redirect('/?login_user='+encodeURIComponent(req.params.username));
 });
