@@ -1,6 +1,6 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.9.4",
+  "version": "1.9.3",
   "private": true,
   "description": "Workforce Account Center with role-specific login links, workspace-bound employee accounts and account management fixes",
   "main": "server.js",

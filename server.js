@@ -254,19 +254,19 @@ app.post('/api/auth/2fa/setup',auth,async(req,res)=>{if(await premiumFeatureDeni
 app.post('/api/auth/2fa/enable',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT totp_pending_secret FROM users WHERE id=$1',[req.user.id]);const secret=r.rows[0]?.totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check your device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_enabled');res.json({ok:true});});
 app.delete('/api/auth/2fa',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT password_hash,totp_secret,totp_enabled FROM users WHERE id=$1',[req.user.id]);if(!r.rows[0]?.totp_enabled)return res.status(400).json({error:'Two-factor authentication is not enabled.'});if(!await bcrypt.compare(String(req.body?.password||''),r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});if(!verifyTotp(decryptValue(r.rows[0].totp_secret),req.body?.code))return res.status(401).json({error:'Authenticator code is incorrect.'});await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_disabled');res.json({ok:true});});
 app.patch('/api/users/:id/password',auth,async(req,res)=>{const id=Number(req.params.id);if(id!==Number(req.user.id)&&req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can change another user password.'});const current=String(req.body?.current_password||''),next=String(req.body?.new_password||'');if(next.length<12)return res.status(400).json({error:'New password must be at least 12 characters.'});const r=await pool.query('SELECT password_hash FROM users WHERE id=$1',[id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});if(id===Number(req.user.id)&&!await bcrypt.compare(current,r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});await pool.query('UPDATE users SET password_hash=$1,updated_at=NOW() WHERE id=$2',[await bcrypt.hash(next,12),id]);await audit(req.user.id,'password_changed',null,null,{target_user_id:id});res.json({ok:true});});
-async function canManageTargetTwoFactor(req,targetUser){
-  if(!targetUser)return false;
+async function canManageEmployeeTwoFactor(req,target){
+  if(!target)return false;
   if(req.user.role==='super_admin')return true;
   return req.user.role==='admin'
-    && Number(req.user.workspace_id)===Number(targetUser.workspace_id)
-    && !['admin','super_admin'].includes(targetUser.role)
+    && Number(req.user.workspace_id)===Number(target.workspace_id)
+    && !['admin','super_admin'].includes(String(target.role||''))
     && modulePermission(req.user,'users',true)
     && featurePermission(req.user,'two_factor');
 }
 app.post('/api/users/:id/2fa/setup',auth,async(req,res)=>{
   const target=await pool.query('SELECT id,username,role,workspace_id,totp_enabled FROM users WHERE id=$1',[req.params.id]);
   if(!target.rowCount)return res.status(404).json({error:'User not found.'});
-  if(!await canManageTargetTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You can manage 2FA only for employees in your workspace when the Professional/Business 2FA feature is enabled.'});
+  if(!await canManageEmployeeTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You can manage 2FA only for employees in your own workspace when the Professional/Business 2FA feature is enabled.'});
   if(target.rows[0].totp_enabled)return res.status(409).json({error:'This user already has 2FA enabled. Reset the existing binding first.'});
   const secret=newTotpSecret(),otpauth_url=totpUri(secret,target.rows[0]);
   await pool.query('UPDATE users SET totp_pending_secret=$1,updated_at=NOW() WHERE id=$2',[encryptValue(secret),req.params.id]);
@@ -277,7 +277,7 @@ app.post('/api/users/:id/2fa/setup',auth,async(req,res)=>{
 app.post('/api/users/:id/2fa/enable',auth,async(req,res)=>{
   const target=await pool.query('SELECT username,role,workspace_id,totp_pending_secret FROM users WHERE id=$1',[req.params.id]);
   if(!target.rowCount)return res.status(404).json({error:'User not found.'});
-  if(!await canManageTargetTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You cannot verify 2FA for this account.'});
+  if(!await canManageEmployeeTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You cannot verify 2FA for this account.'});
   const secret=target.rows[0].totp_pending_secret?decryptValue(target.rows[0].totp_pending_secret):'';
   if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check the employee device time and try again.'});
   await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.params.id]);
@@ -287,7 +287,7 @@ app.post('/api/users/:id/2fa/enable',auth,async(req,res)=>{
 app.patch('/api/users/:id/2fa/reset',auth,async(req,res)=>{
   const target=await pool.query('SELECT id,role,workspace_id FROM users WHERE id=$1',[req.params.id]);
   if(!target.rowCount)return res.status(404).json({error:'User not found.'});
-  if(!await canManageTargetTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You cannot reset 2FA for this account.'});
+  if(!await canManageEmployeeTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You cannot reset 2FA for this account.'});
   await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE,updated_at=NOW() WHERE id=$1',[req.params.id]);
   await audit(req.user.id,'2fa_admin_reset',null,null,{target_user_id:Number(req.params.id)});
   res.json({ok:true});
