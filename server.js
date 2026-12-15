@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const XLSX = require('xlsx');
 
 const app = express();
@@ -42,7 +42,12 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/api/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false }));
+app.use('/api/auth/login', rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false,
+  // Throttle each username per client IP, rather than all staff sharing one office IP.
+  keyGenerator: req => `${ipKeyGenerator(req.ip)}:${String(req.body?.username||'').trim().toLowerCase().slice(0,120)}`,
+  handler: (_req,res) => res.status(429).json({error:'Too many login attempts for this account. Please wait 15 minutes before trying again.',code:'LOGIN_RATE_LIMIT'})
+}));
 
 async function init() {
   const sql = fs.readFileSync(path.join(__dirname, 'migrations/001_init.sql'), 'utf8');
@@ -358,7 +363,7 @@ app.delete('/api/records/:module/:id', auth, async (req,res)=>{const m=req.param
 
 // HR share links: only Super Admin can issue/revoke; link token is stored hashed, and HR can only touch records owned by its owner.
 app.post('/api/hr/shares',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can create HR share links.'});const {owner_user_id,owner_record_id,expires_at,label='HR share'}=req.body||{};let userId=owner_user_id||null,recordId=owner_record_id||null;if(recordId){const rec=await pool.query("SELECT id FROM records WHERE id=$1 AND module='hr'",[recordId]);if(!rec.rowCount)return res.status(400).json({error:'Select a valid HR employee record.'});}else{const u=await pool.query("SELECT id FROM users WHERE id=$1 AND role='hr'",[userId]);if(!u.rowCount)return res.status(400).json({error:'Select a valid HR employee or HR profile.'});}let expiry=null;if(expires_at){expiry=new Date(expires_at);if(Number.isNaN(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'Expiry must be a future date.'});}const token=crypto.randomBytes(32).toString('base64url');const hash=crypto.createHash('sha256').update(token).digest('hex');const r=await pool.query('INSERT INTO share_links(owner_user_id,owner_record_id,token_hash,token_encrypted,label,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,owner_user_id,owner_record_id,label,expires_at,created_at',[userId,recordId,hash,encryptValue(token),label,expiry,req.user.id]);await audit(req.user.id,'hr_share_created','hr',recordId?Number(recordId):null,{share_id:r.rows[0].id,owner_user_id:userId,owner_record_id:recordId});res.status(201).json({share:r.rows[0],url:`${process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`}/hr-share/${token}`});});
-app.get('/api/hr/shares',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can manage share links.'});const r=await pool.query('SELECT s.id,s.owner_user_id,s.owner_record_id,s.label,s.expires_at,s.revoked_at,s.disabled_at,s.created_at,s.last_used_at,s.token_encrypted,COALESCE(u.display_name,rec.title) AS hr_name FROM share_links s LEFT JOIN users u ON u.id=s.owner_user_id LEFT JOIN records rec ON rec.id=s.owner_record_id ORDER BY s.created_at DESC');res.json({shares:r.rows.map(x=>({...x,url:x.token_encrypted?`${process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`}/hr-share/${decryptValue(x.token_encrypted)}`:null}))});});
+app.get('/api/hr/shares',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can manage share links.'});const r=await pool.query(`SELECT s.id,s.owner_user_id,s.owner_record_id,s.label,s.expires_at,s.revoked_at,s.disabled_at,s.created_at,s.last_used_at,s.token_encrypted,COALESCE(u.display_name,rec.data->>'nickname',rec.data->>'name',rec.title) AS hr_name FROM share_links s LEFT JOIN users u ON u.id=s.owner_user_id LEFT JOIN records rec ON rec.id=s.owner_record_id ORDER BY s.created_at DESC`);res.json({shares:r.rows.map(x=>({...x,url:x.token_encrypted?`${process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`}/hr-share/${decryptValue(x.token_encrypted)}`:null}))});});
 
 app.post('/api/hr/shares/:id/link',auth,async(req,res)=>{
   if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can retrieve HR share links.'});
@@ -389,7 +394,21 @@ app.patch('/api/public/hr/:token/records/:id',async(req,res)=>{const s=await get
 app.get('/api/search',auth,async(req,res)=>{if(!modulePermission(req.user,'search',false))return res.status(403).json({error:'Global Search is not enabled for this studio.'});const q=String(req.query.q||'').trim();if(q.length<2)return res.json({results:[]});const pattern=`%${q}%`;const args=[pattern,pattern,pattern];let sql="SELECT id,module,title,data,owner_user_id,updated_at FROM records WHERE (title ILIKE $1 OR data::text ILIKE $2 OR module ILIKE $3)";if(req.user.role==='hr'){sql+=' AND module=\'hr\' AND owner_user_id=$4';args.push(req.user.id);}else if(req.user.role!=='super_admin'){const allowed=PERMISSION_MODULES.filter(k=>modulePermission(req.user,k,false));if(!allowed.length)return res.json({results:[]});sql+=' AND module=ANY($4::text[])';args.push(allowed);}sql+=' ORDER BY updated_at DESC LIMIT 100';const r=await pool.query(sql,args);res.json({results:r.rows.map(x=>publicRecord(x,req.user.role))});});
 app.get('/api/teams',auth,requireModule('chatting',false),async(req,res)=>{const r=await pool.query('SELECT id,name,created_at FROM custom_teams ORDER BY created_at,id');res.json({teams:r.rows});});
 app.post('/api/teams',auth,requireAdmin,requireModule('chatting',true),async(req,res)=>{const name=String(req.body?.name||'').trim();if(!name||name.length>80)return res.status(400).json({error:'Team name is required (maximum 80 characters).'});try{const r=await pool.query('INSERT INTO custom_teams(name,created_by) VALUES($1,$2) RETURNING id,name,created_at',[name,req.user.id]);await audit(req.user.id,'team_created','team_'+r.rows[0].id,null,{name});res.status(201).json({team:r.rows[0]});}catch(e){if(e.code==='23505')return res.status(409).json({error:'A team with this name already exists.'});throw e;}});
-app.delete('/api/teams/:id',auth,requireAdmin,requireModule('chatting',true),async(req,res)=>{const id=Number(req.params.id);const t=await pool.query('SELECT id,name FROM custom_teams WHERE id=$1',[id]);if(!t.rowCount)return res.status(404).json({error:'Team not found.'});const module='team_'+id;const count=await pool.query('SELECT COUNT(*)::int AS n FROM records WHERE module=$1',[module]);if(count.rows[0].n)return res.status(409).json({error:'This team still has records. Move or delete its records before deleting the team.'});await pool.query('DELETE FROM custom_teams WHERE id=$1',[id]);await audit(req.user.id,'team_deleted',module,null,{name:t.rows[0].name});res.json({ok:true});});
+app.delete('/api/teams/:id',auth,requireAdmin,requireModule('chatting',true),async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Invalid team ID.'});
+  const t=await pool.query('SELECT id,name FROM custom_teams WHERE id=$1',[id]);
+  if(!t.rowCount)return res.status(404).json({error:'Team not found.'});
+  const module='team_'+id,client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const removed=await client.query('DELETE FROM records WHERE module=$1 RETURNING id',[module]);
+    await client.query('DELETE FROM custom_teams WHERE id=$1',[id]);
+    await client.query('COMMIT');
+    await audit(req.user.id,'team_deleted',module,null,{name:t.rows[0].name,deleted_records:removed.rowCount});
+    res.json({ok:true,deleted_records:removed.rowCount});
+  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+});
 
 function monthsEmployed(dateValue, now=new Date()){
   if(!dateValue)return 0;

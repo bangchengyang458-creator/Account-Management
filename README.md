@@ -171,3 +171,16 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`; ZI
 - Renamed US Holidays to Holiday Table.
 - Reduced the HR share list and User Management name-column widths.
 - Added idempotent PostgreSQL migrations; existing accounts retain their current module access.
+
+
+## V1.8.1 — Dashboard, localization, tables and login fixes
+
+- Dashboard team directory now provides a department/team dropdown for HR, Finding, Chatting and custom teams.
+- Custom teams can be deleted on demand; their records, comments and assignments are removed transactionally after confirmation. Built-in departments cannot be deleted.
+- Added Chinese translations for studio/level management, dashboard team controls, payroll and audit-log page labels.
+- Renamed Studio Management to Level Management in navigation and page heading.
+- HR share list now displays the HR profile nickname and sizes the first column to the nickname content.
+- Audit timestamp column is sized for `YYYY/MM/DD HH:mm:ss`; payroll employment date column is sized for `YYYY/MM/DD`.
+- Studio module permissions use a four-column desktop grid with aligned rows.
+- Login throttling is isolated per username and client IP so one office's staff do not consume a shared IP-wide login quota; explicit rate-limit feedback is returned.
+- Failed isolated-session startup clears a rejected token and displays the actual authentication error.

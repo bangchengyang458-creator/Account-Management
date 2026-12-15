@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "private": true,
-  "description": "Workforce Account Center with studio plans, administrator validity, module permissions and account quotas",
+  "description": "Workforce Account Center with workspace plans, module permissions, team directory and login fixes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
