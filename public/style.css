@@ -943,3 +943,35 @@ body.login-branding-pending{background:#080b11}
 #content .share-record-wrap thead th:first-child{
   z-index:23!important;
 }
+
+/* V1.8.6: one permission module per full-width row; prevent label overflow. */
+#newUserPermissions .permission-grid.permission-grid-rows,
+.permission-editor-list{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr)!important;
+  gap:8px!important;
+  width:100%;
+  min-width:0;
+}
+#newUserPermissions .permission-row,
+.permission-editor-list .permission-row{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) 88px 88px!important;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  gap:12px!important;
+}
+#newUserPermissions .permission-row>span,
+.permission-editor-list .permission-row>span{
+  min-width:0;
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+#newUserPermissions .permission-row label,
+.permission-editor-list .permission-row label{
+  justify-content:flex-start;
+  white-space:nowrap;
+}
+#accountWorkspaceField small{display:block;margin-top:7px;line-height:1.5}

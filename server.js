@@ -73,19 +73,34 @@ function auth(req,res,next) {
   const token = (req.headers.authorization || '').replace(/^Bearer\\s+/i,'') || req.cookies.session;
   if (!token) return res.status(401).json({ error: 'Authentication required.' });
   let payload;
-  try { payload = jwt.verify(token, JWT_SECRET); } catch { return res.status(401).json({ error: 'Session expired. Please sign in again.' }); }
+  try { payload = jwt.verify(token, JWT_SECRET); }
+  catch { return res.status(401).json({ error: 'Session expired. Please sign in again.' }); }
   (async()=>{
-    const q=await pool.query(`SELECT u.*,w.enabled_modules,w.login_expires_at,w.plan_tier,w.billing_cycle,w.telegram_contact,
-      p.employee_limit,p.admin_limit,p.monthly_price,p.yearly_price,p.lifetime_price
-      FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
-      LEFT JOIN plan_catalog p ON p.plan_key=w.plan_tier WHERE u.id=$1`,[payload.id]);
-    if(!q.rowCount||!q.rows[0].active)return res.status(401).json({error:'Account disabled.'});
-    const row=q.rows[0];
-    if(row.role!=='super_admin'&&row.login_expires_at&&new Date(row.login_expires_at)<=new Date())
+    const account=await pool.query('SELECT * FROM users WHERE id=$1 LIMIT 1',[payload.id]);
+    if(!account.rowCount||!account.rows[0].active)return res.status(401).json({error:'Account disabled.'});
+    const row=account.rows[0];
+    let workspace=null,plan=null;
+    if(row.workspace_id){
+      const w=await pool.query('SELECT id,enabled_modules,login_expires_at,plan_tier,billing_cycle,telegram_contact FROM workspaces WHERE id=$1 LIMIT 1',[row.workspace_id]);
+      workspace=w.rows[0]||null;
+      if(workspace?.plan_tier){
+        const p=await pool.query('SELECT employee_limit,admin_limit,monthly_price,yearly_price,lifetime_price FROM plan_catalog WHERE plan_key=$1 LIMIT 1',[workspace.plan_tier]);
+        plan=p.rows[0]||null;
+      }
+    }
+    if(row.role!=='super_admin'&&workspace?.login_expires_at&&new Date(workspace.login_expires_at)<=new Date())
       return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
-    req.user={...payload,role:row.role,username:row.username,active:row.active,workspace_id:row.workspace_id,module_permissions:row.module_permissions||{},workspace_modules:Array.isArray(row.enabled_modules)?row.enabled_modules:PERMISSION_MODULES,plan_tier:row.plan_tier||null,billing_cycle:row.billing_cycle||null,login_expires_at:row.login_expires_at||null,telegram_contact:row.telegram_contact||'',employee_limit:row.employee_limit||null,admin_limit:row.admin_limit||null};
+    req.user={
+      ...payload,role:row.role,username:row.username,active:row.active,workspace_id:row.workspace_id||null,
+      module_permissions:row.module_permissions||{},
+      workspace_modules:Array.isArray(workspace?.enabled_modules)?workspace.enabled_modules:PERMISSION_MODULES,
+      plan_tier:workspace?.plan_tier||null,billing_cycle:workspace?.billing_cycle||null,
+      login_expires_at:workspace?.login_expires_at||null,telegram_contact:workspace?.telegram_contact||'',
+      employee_limit:plan?.employee_limit??null,admin_limit:plan?.admin_limit??null,
+      monthly_price:plan?.monthly_price??null,yearly_price:plan?.yearly_price??null,lifetime_price:plan?.lifetime_price??null
+    };
     next();
-  })().catch(next);
+  })().catch(error=>{console.error('Authentication middleware failed:',error);next(error);});
 }
 const isPrivileged = req => PRIVILEGED.includes(req.user.role) || req.user.role === 'super_admin';
 function requireAdmin(req,res,next) { if (!['super_admin','admin'].includes(req.user.role)) return res.status(403).json({error:'Administrator permission required.'}); next(); }
@@ -158,24 +173,24 @@ app.post('/api/auth/login', async (req,res) => {
       const link=jwt.verify(String(req.body.account_link_token),JWT_SECRET);
       if(link.purpose!=='account_login_link'||!link.user_id||String(link.username)!==loginName)
         return res.status(401).json({error:'This personal link is not assigned to the entered account.'});
-      result=await pool.query(
-        `SELECT u.*,w.login_expires_at AS studio_login_expires_at
-         FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
-         WHERE u.id=$1 AND u.active=TRUE`,
-        [link.user_id]
-      );
+      result=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE LIMIT 1',[link.user_id]);
     }else{
-      result = await pool.query(
-        `SELECT u.*,w.login_expires_at AS studio_login_expires_at
-         FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
-         WHERE u.active=TRUE AND (u.username=$1 OR lower(u.username)=lower($1))
-         ORDER BY CASE WHEN u.username=$1 THEN 0 ELSE 1 END,u.id LIMIT 1`,
-        [loginName]
+      result=await pool.query(
+        `SELECT * FROM users WHERE active=TRUE AND lower(username)=lower($1)
+         ORDER BY CASE WHEN username=$1 THEN 0 ELSE 1 END,id LIMIT 1`,[loginName]
       );
     }
-    const user = result.rows[0];
-    if (!user || !(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({error:'Invalid username or password.'});
-    if(user.role!=='super_admin'&&user.studio_login_expires_at&&new Date(user.studio_login_expires_at)<=new Date())
+    const user=result.rows[0];
+    if(!user||!(await bcrypt.compare(String(password),user.password_hash)))return res.status(401).json({error:'Invalid username or password.'});
+    const requestedKind=String(req.body?.account_kind||'').toLowerCase();
+    if(requestedKind==='admin'&&user.role!=='admin')return res.status(403).json({error:'This is not an administrator login link.'});
+    if(requestedKind==='employee'&&!['hr','editor','viewer'].includes(user.role))return res.status(403).json({error:'This is not an employee login link.'});
+    let studioLoginExpiresAt=null;
+    if(user.workspace_id){
+      const studio=await pool.query('SELECT login_expires_at FROM workspaces WHERE id=$1 LIMIT 1',[user.workspace_id]);
+      studioLoginExpiresAt=studio.rows[0]?.login_expires_at||null;
+    }
+    if(user.role!=='super_admin'&&studioLoginExpiresAt&&new Date(studioLoginExpiresAt)<=new Date())
       return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
     if(user.totp_enabled){
       const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});
@@ -294,6 +309,12 @@ app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (r
   if(!['admin','editor','viewer','hr'].includes(role)) return res.status(400).json({error:'Invalid role.'});
   if(req.user.role!=='super_admin'&&!req.user.workspace_id)return res.status(403).json({error:'Your account is not assigned to a studio.'});
   let workspaceId=req.user.workspace_id||null;
+  if(req.user.role==='super_admin'&&role!=='admin'){
+    workspaceId=req.body?.workspace_id?Number(req.body.workspace_id):null;
+    if(!Number.isSafeInteger(workspaceId)||workspaceId<1)return res.status(400).json({error:'Select the administrator workspace this employee belongs to.'});
+    const selectedWorkspace=await pool.query('SELECT id,enabled_modules FROM workspaces WHERE id=$1 LIMIT 1',[workspaceId]);
+    if(!selectedWorkspace.rowCount)return res.status(404).json({error:'The selected administrator workspace was not found.'});
+  }
   if(req.user.role!=='super_admin'){
     const quota=await workspaceQuota(workspaceId,role);
     if(!quota||quota.exceeded){
@@ -301,7 +322,14 @@ app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (r
       return res.status(402).json({error:`Your ${quota?.plan_tier||'current'} plan allows ${quota?.limit??0} ${quota?.kind||'accounts'}. Upgrade your plan to create more.`,upgrade_required:true,quota,plans:plans.rows,telegram_contact:req.user.telegram_contact||''});
     }
   }
-  const available=req.user.role==='super_admin'?PERMISSION_MODULES:(req.user.workspace_modules||[]).filter(k=>modulePermission(req.user,k,false));
+  let available;
+  if(req.user.role==='super_admin'){
+    if(role==='admin')available=PERMISSION_MODULES;
+    else if(workspaceId){
+      const selected=await pool.query('SELECT enabled_modules FROM workspaces WHERE id=$1',[workspaceId]);
+      available=Array.isArray(selected.rows[0]?.enabled_modules)?selected.rows[0].enabled_modules:PERMISSION_MODULES;
+    }else available=PERMISSION_MODULES;
+  }else available=(req.user.workspace_modules||[]).filter(k=>modulePermission(req.user,k,false));
   if(role==='hr'&&!available.includes('hr'))return res.status(403).json({error:'HR Management is not enabled for this studio.'});
   const permissions=cleanPermissions(req.body?.module_permissions,available);
   if(role==='viewer')for(const key of Object.keys(permissions))permissions[key].edit=false;
@@ -311,8 +339,8 @@ app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (r
       if(!permissions[key].edit&&permissions[key].view!==true)delete permissions[key];
     }
   }
-  if(req.user.role==='super_admin'&&role==='admin'&&!Object.keys(permissions).length)
-    return res.status(400).json({error:'Select at least one module permission for this studio administrator.'});
+  if(req.user.role==='super_admin'&&['admin','editor','viewer'].includes(role)&&!Object.keys(permissions).length)
+    return res.status(400).json({error:'Select at least one module permission for this account.'});
   if(req.user.role==='admin'&&['admin','editor','viewer'].includes(role)&&!Object.keys(permissions).length)
     return res.status(400).json({error:'Select at least one module permission for this account.'});
   const client=await pool.connect();
@@ -357,11 +385,36 @@ app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,
   // Each account receives its own readable URL. The unique username resolves to
   // exactly one account; sign-in still requires that account's password and 2FA.
   const baseUrl=`https://${req.get('host')}`.replace(/\/+$/,'');
-  const url=`${baseUrl}/user-login/${encodeURIComponent(String(target.username).trim())}`;
+  const linkType=target.role==='admin'?'admin-login':'employee-login';
+  const url=`${baseUrl}/${linkType}/${encodeURIComponent(String(target.username).trim())}`;
   try{await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});}
   catch(auditError){console.error('Login link audit write failed:',auditError);}
   res.set('Cache-Control','no-store');
   res.json({url,username:target.username,display_name:target.display_name,role:target.role,user_id:target.id});
+});
+app.delete('/api/users/:id',auth,requireAdmin,requireModule('users',true),async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Invalid account ID.'});
+  const targetResult=await pool.query('SELECT id,username,display_name,role,workspace_id FROM users WHERE id=$1',[id]);
+  if(!targetResult.rowCount)return res.status(404).json({error:'Account not found.'});
+  const target=targetResult.rows[0];
+  if(target.role==='super_admin')return res.status(403).json({error:'Super Admin accounts are protected.'});
+  if(req.user.role!=='super_admin'&&(target.role==='admin'||Number(target.workspace_id)!==Number(req.user.workspace_id)))
+    return res.status(403).json({error:'You can only delete employee accounts in your own workspace.'});
+  if(target.role==='admin'){
+    const members=await pool.query('SELECT COUNT(*)::int AS count FROM users WHERE workspace_id=$1 AND id<>$2',[target.workspace_id,id]);
+    if(Number(members.rows[0]?.count||0)>0)return res.status(409).json({error:'This administrator still has employee accounts. Reassign or delete those accounts before deleting the studio administrator.'});
+  }
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    await client.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)',
+      [req.user.id,'user_deleted',null,null,{target_user_id:id,username:target.username,role:target.role}]);
+    await client.query('DELETE FROM users WHERE id=$1',[id]);
+    await client.query('COMMIT');
+    return res.json({ok:true,deleted_user_id:id});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+  finally{client.release();}
 });
 app.patch('/api/users/:id', auth, requireAdmin, requireModule('users',true), async (req,res)=>{
   const {active,role,display_name,password,module_permissions}=req.body||{};
@@ -533,7 +586,16 @@ app.get('/api/assignments',auth,async(req,res)=>{const r=await pool.query('SELEC
 app.get('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccessModule(req.user,req.params.module,false))return res.status(403).json({error:'No module permission.'});const r=await pool.query('SELECT c.*,u.display_name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.module=$1 AND c.record_id=$2 ORDER BY c.created_at',[req.params.module,req.params.id]);res.json({comments:r.rows});});
 app.post('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccessModule(req.user,req.params.module,true))return res.status(403).json({error:'No edit permission.'});const body=String(req.body?.body||'').trim();if(!body||body.length>3000)return res.status(400).json({error:'Comment must be between 1 and 3000 characters.'});const check=await pool.query('SELECT id,owner_user_id FROM records WHERE id=$1 AND module=$2',[req.params.id,req.params.module]);if(!check.rowCount)return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&req.user.role==='hr'&&Number(check.rows[0].owner_user_id)!==Number(req.user.id))return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&!['super_admin','admin','hr'].includes(req.user.role))return res.status(403).json({error:'No access.'});const r=await pool.query('INSERT INTO comments(module,record_id,user_id,body) VALUES($1,$2,$3,$4) RETURNING *',[req.params.module,req.params.id,req.user.id,body]);res.status(201).json({comment:r.rows[0]});});
 app.get('/api/audit',auth,requireModule('audit',false),async(req,res)=>{const r=req.user.role==='super_admin'?await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC'):await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE u.workspace_id=$1 ORDER BY a.created_at DESC',[req.user.workspace_id]);res.json({logs:r.rows});});
+app.get('/admin-login/:username',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.redirect('/?login_user='+encodeURIComponent(req.params.username)+'&login_kind=admin');
+});
+app.get('/employee-login/:username',(req,res)=>{
+  res.set('Cache-Control','no-store');
+  res.redirect('/?login_user='+encodeURIComponent(req.params.username)+'&login_kind=employee');
+});
 app.get('/user-login/:username',(req,res)=>{
+  res.set('Cache-Control','no-store');
   res.redirect('/?login_user='+encodeURIComponent(req.params.username));
 });
 app.get('/account-login/:token',(req,res)=>{

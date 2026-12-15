@@ -173,7 +173,7 @@ Validation: Node.js syntax checks passed for `public/app.js` and `server.js`; ZI
 - Added idempotent PostgreSQL migrations; existing accounts retain their current module access.
 
 
-## V1.8.5 — Dashboard, localization, tables and login fixes
+## V1.8.6 — Dashboard, localization, tables and login fixes
 
 - Dashboard team directory now provides a department/team dropdown for HR, Finding, Chatting and custom teams.
 - Custom teams can be deleted on demand; their records, comments and assignments are removed transactionally after confirmation. Built-in departments cannot be deleted.

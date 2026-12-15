@@ -1,8 +1,8 @@
 {
   "name": "hr-account-management-system",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "private": true,
-  "description": "Workforce Account Center with fixed admin table headers, reliable administrator workspace creation and copy-to-close personal links",
+  "description": "Workforce Account Center with role-specific login links, workspace-bound employee accounts and account management fixes",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
