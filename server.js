@@ -110,7 +110,7 @@ function auth(req,res,next) {
     req.user={
       ...payload,role:row.role,username:row.username,active:row.active,workspace_id:row.workspace_id||null,
       module_permissions:row.module_permissions||{},feature_permissions:row.module_permissions?._features||{},
-      workspace_modules:PERMISSION_MODULES,
+      workspace_modules:Array.isArray(workspace?.enabled_modules)?workspace.enabled_modules:PERMISSION_MODULES,
       plan_tier:workspace?.plan_tier||null,billing_cycle:workspace?.billing_cycle||null,
       login_expires_at:workspace?.login_expires_at||null,telegram_contact:workspace?.telegram_contact||'',
       employee_limit:plan?.employee_limit??null,admin_limit:plan?.admin_limit??null,
@@ -150,7 +150,7 @@ async function workspaceQuota(workspaceId,role){
 }
 async function audit(userId, action, module=null, recordId=null, details={}) { await pool.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)', [userId,action,module,recordId,details]); }
 const planHasPremiumFeatures = user => ['professional','business'].includes(String(user?.plan_tier||'').toLowerCase());
-const featurePermission = (user,feature) => user?.role==='super_admin' || !['admin','editor'].includes(user?.role) || (planHasPremiumFeatures(user) && user?.module_permissions?._features?.[feature]===true);
+const featurePermission = (user,feature) => user?.role==='super_admin' || !['admin','editor'].includes(user?.role) || planHasPremiumFeatures(user);
 const premiumFeatureDenied = async (req,res,feature) => {
   if(featurePermission(req.user,feature))return false;
   const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
@@ -254,9 +254,44 @@ app.post('/api/auth/2fa/setup',auth,async(req,res)=>{if(await premiumFeatureDeni
 app.post('/api/auth/2fa/enable',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT totp_pending_secret FROM users WHERE id=$1',[req.user.id]);const secret=r.rows[0]?.totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check your device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_enabled');res.json({ok:true});});
 app.delete('/api/auth/2fa',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT password_hash,totp_secret,totp_enabled FROM users WHERE id=$1',[req.user.id]);if(!r.rows[0]?.totp_enabled)return res.status(400).json({error:'Two-factor authentication is not enabled.'});if(!await bcrypt.compare(String(req.body?.password||''),r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});if(!verifyTotp(decryptValue(r.rows[0].totp_secret),req.body?.code))return res.status(401).json({error:'Authenticator code is incorrect.'});await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_disabled');res.json({ok:true});});
 app.patch('/api/users/:id/password',auth,async(req,res)=>{const id=Number(req.params.id);if(id!==Number(req.user.id)&&req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can change another user password.'});const current=String(req.body?.current_password||''),next=String(req.body?.new_password||'');if(next.length<12)return res.status(400).json({error:'New password must be at least 12 characters.'});const r=await pool.query('SELECT password_hash FROM users WHERE id=$1',[id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});if(id===Number(req.user.id)&&!await bcrypt.compare(current,r.rows[0].password_hash))return res.status(401).json({error:'Current password is incorrect.'});await pool.query('UPDATE users SET password_hash=$1,updated_at=NOW() WHERE id=$2',[await bcrypt.hash(next,12),id]);await audit(req.user.id,'password_changed',null,null,{target_user_id:id});res.json({ok:true});});
-app.post('/api/users/:id/2fa/setup',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can initialize another user 2FA.'});const r=await pool.query('SELECT id,username,totp_enabled FROM users WHERE id=$1',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});if(r.rows[0].totp_enabled)return res.status(409).json({error:'This user already has 2FA enabled. Reset the existing binding first.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1,updated_at=NOW() WHERE id=$2',[encryptValue(secret),req.params.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:280,margin:2});await audit(req.user.id,'2fa_admin_setup_started',null,null,{target_user_id:Number(req.params.id)});res.json({secret,otpauth_url,qr_data_url});});
-app.post('/api/users/:id/2fa/enable',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can verify employee 2FA setup.'});const r=await pool.query('SELECT username,totp_pending_secret,totp_enabled FROM users WHERE id=$1',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=r.rows[0].totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check the employee device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.params.id]);await audit(req.user.id,'2fa_admin_enabled',null,null,{target_user_id:Number(req.params.id)});res.json({ok:true});});
-app.patch('/api/users/:id/2fa/reset',auth,async(req,res)=>{if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can reset another user 2FA.'});const r=await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE,updated_at=NOW() WHERE id=$1 RETURNING id',[req.params.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});await audit(req.user.id,'2fa_admin_reset',null,null,{target_user_id:Number(req.params.id)});res.json({ok:true});});
+async function canManageEmployeeTwoFactor(req,target){
+  if(!target)return false;
+  if(req.user.role==='super_admin')return true;
+  return req.user.role==='admin'
+    && Number(req.user.workspace_id)===Number(target.workspace_id)
+    && !['admin','super_admin'].includes(String(target.role||''))
+    && modulePermission(req.user,'users',true)
+    && featurePermission(req.user,'two_factor');
+}
+app.post('/api/users/:id/2fa/setup',auth,async(req,res)=>{
+  const target=await pool.query('SELECT id,username,role,workspace_id,totp_enabled FROM users WHERE id=$1',[req.params.id]);
+  if(!target.rowCount)return res.status(404).json({error:'User not found.'});
+  if(!await canManageEmployeeTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You can manage 2FA only for employees in your own workspace when the Professional/Business 2FA feature is enabled.'});
+  if(target.rows[0].totp_enabled)return res.status(409).json({error:'This user already has 2FA enabled. Reset the existing binding first.'});
+  const secret=newTotpSecret(),otpauth_url=totpUri(secret,target.rows[0]);
+  await pool.query('UPDATE users SET totp_pending_secret=$1,updated_at=NOW() WHERE id=$2',[encryptValue(secret),req.params.id]);
+  const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:280,margin:2});
+  await audit(req.user.id,'2fa_admin_setup_started',null,null,{target_user_id:Number(req.params.id)});
+  res.json({secret,otpauth_url,qr_data_url});
+});
+app.post('/api/users/:id/2fa/enable',auth,async(req,res)=>{
+  const target=await pool.query('SELECT username,role,workspace_id,totp_pending_secret FROM users WHERE id=$1',[req.params.id]);
+  if(!target.rowCount)return res.status(404).json({error:'User not found.'});
+  if(!await canManageEmployeeTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You cannot verify 2FA for this account.'});
+  const secret=target.rows[0].totp_pending_secret?decryptValue(target.rows[0].totp_pending_secret):'';
+  if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check the employee device time and try again.'});
+  await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.params.id]);
+  await audit(req.user.id,'2fa_admin_enabled',null,null,{target_user_id:Number(req.params.id)});
+  res.json({ok:true});
+});
+app.patch('/api/users/:id/2fa/reset',auth,async(req,res)=>{
+  const target=await pool.query('SELECT id,role,workspace_id FROM users WHERE id=$1',[req.params.id]);
+  if(!target.rowCount)return res.status(404).json({error:'User not found.'});
+  if(!await canManageEmployeeTwoFactor(req,target.rows[0]))return res.status(403).json({error:'You cannot reset 2FA for this account.'});
+  await pool.query('UPDATE users SET totp_secret=NULL,totp_pending_secret=NULL,totp_enabled=FALSE,updated_at=NOW() WHERE id=$1',[req.params.id]);
+  await audit(req.user.id,'2fa_admin_reset',null,null,{target_user_id:Number(req.params.id)});
+  res.json({ok:true});
+});
 function cleanPermissions(input,allowed){
   const out={};
   const source=input&&typeof input==='object'?input:{};
@@ -302,8 +337,8 @@ app.get('/api/studios',auth,async(req,res)=>{
     pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END"),
     pool.query(`SELECT u.id,u.username,u.display_name,u.role,u.workspace_id,u.module_permissions,w.name AS studio_name,w.enabled_modules AS workspace_modules
       FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
-      WHERE u.role IN ('admin','editor') AND u.active=TRUE
-      ORDER BY CASE u.role WHEN 'admin' THEN 1 ELSE 2 END,u.display_name,u.username`)
+      WHERE u.workspace_id IS NOT NULL AND u.role<>'super_admin' AND u.active=TRUE
+      ORDER BY CASE u.role WHEN 'admin' THEN 1 WHEN 'editor' THEN 2 WHEN 'hr' THEN 3 WHEN 'viewer' THEN 4 ELSE 5 END,u.display_name,u.username`)
   ]);
   res.json({studios:w.rows,plans:p.rows,modules:PERMISSION_MODULES,accounts:a.rows});
 });
