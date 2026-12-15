@@ -140,13 +140,13 @@ function requireModule(module,write=false){return (req,res,next)=>modulePermissi
 async function workspaceQuota(workspaceId,role){
   const q=await pool.query(`SELECT w.plan_tier,p.employee_limit,p.admin_limit,
     COUNT(*) FILTER(WHERE u.role IN ('hr','editor','viewer'))::int AS employees,
-    COUNT(*) FILTER(WHERE u.role='admin')::int AS admins
+    COUNT(*) FILTER(WHERE u.role='admin' AND u.id<>w.owner_user_id)::int AS admins
     FROM workspaces w JOIN plan_catalog p ON p.plan_key=w.plan_tier
     LEFT JOIN users u ON u.workspace_id=w.id WHERE w.id=$1
     GROUP BY w.id,p.employee_limit,p.admin_limit`,[workspaceId]);
   if(!q.rowCount)return null;
   const x=q.rows[0],limit=role==='admin'?x.admin_limit:x.employee_limit,used=role==='admin'?x.admins:x.employees;
-  return {plan_tier:x.plan_tier,limit,used,kind:role==='admin'?'admin':'employee',exceeded:used>=limit};
+  return {plan_tier:x.plan_tier,limit,used,kind:role==='admin'?'additional administrator':'employee',exceeded:used>=limit};
 }
 async function audit(userId, action, module=null, recordId=null, details={}) { await pool.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)', [userId,action,module,recordId,details]); }
 const planHasPremiumFeatures = user => ['professional','business'].includes(String(user?.plan_tier||'').toLowerCase());
@@ -297,7 +297,7 @@ app.get('/api/studios',auth,async(req,res)=>{
     pool.query(`SELECT w.*,u.username AS admin_username,u.display_name AS admin_name,
       p.employee_limit,p.admin_limit,p.monthly_price,p.yearly_price,p.lifetime_price,
       (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role IN ('hr','editor','viewer')) AS employee_count,
-      (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role='admin') AS admin_count
+      (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role='admin' AND x.id<>w.owner_user_id) AS admin_count
       FROM workspaces w JOIN users u ON u.id=w.owner_user_id JOIN plan_catalog p ON p.plan_key=w.plan_tier ORDER BY w.created_at DESC`),
     pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END"),
     pool.query(`SELECT u.id,u.username,u.display_name,u.role,u.workspace_id,u.module_permissions,w.name AS studio_name,w.enabled_modules AS workspace_modules
@@ -333,7 +333,7 @@ app.get('/api/studio/limits',auth,async(req,res)=>{
     pool.query(`SELECT w.id,w.name,w.plan_tier,w.billing_cycle,w.login_expires_at,w.telegram_contact,
       c.employee_limit,c.admin_limit,c.monthly_price,c.yearly_price,c.lifetime_price,
       (SELECT COUNT(*)::int FROM users u WHERE u.workspace_id=w.id AND u.role IN ('hr','editor','viewer')) AS employee_count,
-      (SELECT COUNT(*)::int FROM users u WHERE u.workspace_id=w.id AND u.role='admin') AS admin_count
+      (SELECT COUNT(*)::int FROM users u WHERE u.workspace_id=w.id AND u.role='admin' AND u.id<>w.owner_user_id) AS admin_count
       FROM workspaces w JOIN plan_catalog c ON c.plan_key=w.plan_tier WHERE w.id=$1`,[req.user.workspace_id]),
     pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END")
   ]);
@@ -355,7 +355,7 @@ app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (r
     const quota=await workspaceQuota(workspaceId,role);
     if(!quota||quota.exceeded){
       const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
-      return res.status(402).json({error:`Your ${quota?.plan_tier||'current'} plan allows ${quota?.limit??0} ${quota?.kind||'accounts'}. Upgrade your plan to create more.`,upgrade_required:true,quota,plans:plans.rows,telegram_contact:req.user.telegram_contact||''});
+      return res.status(402).json({error:`Your ${quota?.plan_tier||'current'} plan allows ${quota?.limit??0} ${quota?.kind||'accounts'} accounts. Upgrade your plan to create more.`,upgrade_required:true,quota,plans:plans.rows,telegram_contact:req.user.telegram_contact||''});
     }
   }
   let available;

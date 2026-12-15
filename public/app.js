@@ -10,7 +10,7 @@ Object.assign(zhMap,{'Category':'类别','TG phone':'TG 手机号','TG username'
 Object.assign(myMap,{'Category':'အမျိုးအစား','TG phone':'TG ဖုန်းနံပါတ်','TG username':'TG အသုံးပြုသူအမည်','WhatsApp phone':'WhatsApp ဖုန်းနံပါတ်','WS number':'WS နံပါတ်','All resources':'အရင်းအမြစ်အားလုံး','All fields':'အကွက်အားလုံး','Resource type':'အရင်းအမြစ်အမျိုးအစား','Software type':'ဆော့ဖ်ဝဲအမျိုးအစား','All software':'ဆော့ဖ်ဝဲအားလုံး','Category / field':'အမျိုးအစား / အကွက်','Copy selected':'ရွေးထားသည်များကိုကူးရန်','Copy':'ကူးရန်','Go to':'သို့သွားရန်','Go':'သွားရန်'});
 let language=localStorage.getItem('hram-language')||'en';
 let theme=localStorage.getItem('hram-theme')||'dark';
-function translateTree(root=document.body){const walk=n=>{if(n.nodeType===Node.TEXT_NODE){if(n.__hramOriginal===undefined)n.__hramOriginal=n.nodeValue;const raw=n.__hramOriginal,key=raw.trim();let dynamic=null;if(/^\\d+ accounts$/.test(key))dynamic=language==='zh'?key.replace(' accounts',' 个账号'):key.replace(' accounts',' အကောင့်');else if(/^Total (\\d+) records$/.test(key))dynamic=language==='zh'?key.replace(/^Total (\\d+) records$/,'共 $1 条记录'):key.replace(/^Total (\\d+) records$/,'စုစုပေါင်း $1 မှတ်တမ်း');else if(/^Total (\\d+) · Page (\\d+) of (\\d+)$/.test(key))dynamic=language==='zh'?key.replace(/^Total (\\d+) · Page (\\d+) of (\\d+)$/,'共 $1 条 · 第 $2/$3 页'):key.replace(/^Total (\\d+) · Page (\\d+) of (\\d+)$/,'စုစုပေါင်း $1 · စာမျက်နှာ $2/$3');if((language==='zh'||language==='my')&&((language==='zh'?zhMap[key]:myMap[key])||dynamic)){const translated=raw.replace(key,dynamic||(language==='zh'?zhMap[key]:myMap[key]));if(n.nodeValue!==translated)n.nodeValue=translated;}else if(language==='en'&&n.nodeValue!==raw)n.nodeValue=raw;}else if(n.nodeType===Node.ELEMENT_NODE){if(n.dataset.hramPlaceholder===undefined&&n.placeholder)n.dataset.hramPlaceholder=n.placeholder;if(n.dataset.hramTitle===undefined&&n.title)n.dataset.hramTitle=n.title;if(n.placeholder){const raw=n.dataset.hramPlaceholder;n.placeholder=language==='zh'?(zhMap[raw]||raw):language==='my'?(myMap[raw]||raw):raw;}if(n.title){const raw=n.dataset.hramTitle;n.title=language==='zh'?(zhMap[raw]||raw):language==='my'?(myMap[raw]||raw):raw;}for(const c of n.childNodes)walk(c);}};walk(root)}
+function translateTree(root=document.body){const walk=n=>{if(n.nodeType===Node.ELEMENT_NODE&&n.hasAttribute('data-no-translate'))return;if(n.nodeType===Node.TEXT_NODE){if(n.__hramOriginal===undefined)n.__hramOriginal=n.nodeValue;const raw=n.__hramOriginal,key=raw.trim();let dynamic=null;if(/^\\d+ accounts$/.test(key))dynamic=language==='zh'?key.replace(' accounts',' 个账号'):key.replace(' accounts',' အကောင့်');else if(/^Total (\\d+) records$/.test(key))dynamic=language==='zh'?key.replace(/^Total (\\d+) records$/,'共 $1 条记录'):key.replace(/^Total (\\d+) records$/,'စုစုပေါင်း $1 မှတ်တမ်း');else if(/^Total (\\d+) · Page (\\d+) of (\\d+)$/.test(key))dynamic=language==='zh'?key.replace(/^Total (\\d+) · Page (\\d+) of (\\d+)$/,'共 $1 条 · 第 $2/$3 页'):key.replace(/^Total (\\d+) · Page (\\d+) of (\\d+)$/,'စုစုပေါင်း $1 · စာမျက်နှာ $2/$3');if((language==='zh'||language==='my')&&((language==='zh'?zhMap[key]:myMap[key])||dynamic)){const translated=raw.replace(key,dynamic||(language==='zh'?zhMap[key]:myMap[key]));if(n.nodeValue!==translated)n.nodeValue=translated;}else if(language==='en'&&n.nodeValue!==raw)n.nodeValue=raw;}else if(n.nodeType===Node.ELEMENT_NODE){if(n.dataset.hramPlaceholder===undefined&&n.placeholder)n.dataset.hramPlaceholder=n.placeholder;if(n.dataset.hramTitle===undefined&&n.title)n.dataset.hramTitle=n.title;if(n.placeholder){const raw=n.dataset.hramPlaceholder;n.placeholder=language==='zh'?(zhMap[raw]||raw):language==='my'?(myMap[raw]||raw):raw;}if(n.title){const raw=n.dataset.hramTitle;n.title=language==='zh'?(zhMap[raw]||raw):language==='my'?(myMap[raw]||raw):raw;}for(const c of n.childNodes)walk(c);}};walk(root)}
 function applyPrefs(){document.body.classList.toggle('light-theme',theme==='light');const l=$('#langToggle'),t=$('#themeToggle');if(l)l.textContent=language==='en'?'中文':language==='zh'?'English':'English';if(t)t.textContent=theme==='dark'?'☀':'☾';translateTree();}
 function refreshPlatformPicker(){const wrap=$('#platformPickerWrap'),sel=$('#platformPicker');if(!wrap||!sel)return;const enabled=['hr','finding','chatting'].includes(current);wrap.classList.toggle('hidden',!enabled);if(!enabled)return;const vals=[...new Set(records.map(r=>canonicalPlatform(r.data?.platform_nickname)).filter(Boolean))].sort();sel.innerHTML=`<option value=''>${language==='zh'?'全部平台':'All platforms'}</option>`+vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');if(vals.includes(selectedPlatform))sel.value=selectedPlatform;else{selectedPlatform='';sel.value='';}}
 
@@ -445,7 +445,6 @@ async function studiosPage(selectedAccountId=null){
         <label class="wide">Upgrade contact Telegram account<input name="telegram_contact" value="${esc(s.telegram_contact||'')}" placeholder="@your_support_account"></label>
       </div>
       <div data-permissions-for="${s.id}">${permissionMarkup(selected,s)}</div>
-      <div class="action-row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary">Save studio settings</button></div>
     </form>`}).join('')||'<div class="panel empty">No studios have been created yet. Create an administrator account to create the first studio.</div>'}</div>`;
   $('#planCatalogForm').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const list=plans.map(p=>({plan_key:p.plan_key,monthly_price:fd.get(p.plan_key+'_monthly'),yearly_price:fd.get(p.plan_key+'_yearly'),lifetime_price:fd.get(p.plan_key+'_lifetime'),employee_limit:fd.get(p.plan_key+'_employees'),admin_limit:fd.get(p.plan_key+'_admins')}));try{await api('/plans',{method:'PATCH',body:JSON.stringify({plans:list})});toast('Plan prices and limits saved');studiosPage(selectedAccountId)}catch(err){toast(err.message)}};
   const bindPermissionPanel=(form,account)=>{
@@ -503,13 +502,7 @@ async function studiosPage(selectedAccountId=null){
     };
     picker?.addEventListener('change',updateSelected);
     bindPermissionPanel(form,selected);
-    form.onsubmit=async e=>{
-      e.preventDefault();const fd=new FormData(form);
-      const body={name:fd.get('name'),plan_tier:fd.get('plan_tier'),billing_cycle:fd.get('billing_cycle'),telegram_contact:fd.get('telegram_contact')};
-      if(fd.get('validity')!=='keep')body.validity=fd.get('validity');
-      try{await api('/studios/'+form.dataset.studio,{method:'PATCH',body:JSON.stringify(body)});toast('Studio settings updated and synchronized');studiosPage(selected?.id||null);}
-      catch(err){toast(err.message);}
-    };
+    form.onsubmit=e=>e.preventDefault();
   });
 }
 
@@ -517,7 +510,7 @@ async function requestFeatureUpgrade(){try{const info=await api('/upgrade-info')
 function canUsePremiumFeature(feature){return me?.role==='super_admin'||!['admin','editor'].includes(me?.role)||(['professional','business'].includes(String(me?.plan_tier||''))&&me?.feature_permissions?.[feature]===true);}
 function showUpgradeModal(data={}){
   if(activeUpgradeModal){activeUpgradeModal.remove();activeUpgradeModal=null;upgradeModalOpen=false;}
-  const plans=data.plans||[];const m=document.createElement('div');m.className='modal-backdrop upgrade-backdrop';
+  const plans=data.plans||[];const m=document.createElement('div');m.className='modal-backdrop upgrade-backdrop';m.setAttribute('data-no-translate','true');
   const contactRaw=String(data.telegram_contact||'').trim();
   const contactHandle=contactRaw.replace(/^https?:\/\/(?:www\.)?t\.me\//i,'').replace(/^@/,'').split(/[/?#]/)[0];
   const contactHref=/^[A-Za-z0-9_]{5,32}$/.test(contactHandle)?`https://t.me/${contactHandle}`:'';
@@ -530,7 +523,7 @@ function showUpgradeModal(data={}){
       <img class="tier-badge" src="/images/${p.plan_key}-badge.png" alt="${esc(p.plan_name)} plan badge">
       <div class="tier-name">${esc(p.plan_name)}</div>
       <div class="tier-price">$${moneyField(priceFor(p))}<small>${selectedCycle==='lifetime'?' / one-time':' / '+(selectedCycle==='monthly'?'month':'year')} · USDT</small></div>
-      <div class="tier-limits"><span>Employee logins <b>${p.employee_limit}</b></span><span>Administrator accounts <b>${p.admin_limit}</b></span></div>
+      <div class="tier-limits"><span>Employee logins <b>${p.employee_limit}</b></span><span>Additional administrator accounts <b>${p.admin_limit}</b></span></div>
       <ul class="tier-features">${(p.plan_key==='starter'?['Core workspace modules','Basic account management','Import & Export: Not included','Two-factor authentication: Not included']:p.plan_key==='professional'?['All Starter features','CSV / XLS / XLSX Import & Export','Authenticator app 2FA','Advanced account permissions','Priority support']:['All Professional features','Larger team capacity','Advanced permissions & security','Team collaboration','Dedicated support']).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
       <div class="tier-note">${p.plan_key==='starter'?'Starter access':p.plan_key==='professional'?'More team capacity':'Full business capacity'}</div>
     </button>`).join('');
@@ -642,7 +635,7 @@ function userModal(){
     if(['admin','editor','viewer'].includes(body.role))body.module_permissions=perms;
     if(!isSuper)delete body.workspace_id;
     try{await api('/users',{method:'POST',body:JSON.stringify(body)});m.remove();toast('User created');usersPage();}
-    catch(err){if(err.data?.upgrade_required){m.remove();showUpgradeModal(err.data);}else toast(err.message);}
+    catch(err){if(err.data?.upgrade_required){m.remove();}else toast(err.message);}
   };
 }
 function employee2faModal(id,d,user){const m=document.createElement('div');m.className='modal-backdrop';m.innerHTML=`<div class="modal confirm-modal"><h3>Employee 2FA setup · ${esc(user?.display_name||user?.username||'Employee')}</h3><p class="muted-note">Scan this QR code using Google Authenticator or Microsoft Authenticator. Then enter the current 6-digit code to complete binding for this employee account.</p><div class="qr-wrap"><img id="employeeTotpQr" alt="Employee authenticator QR code" style="display:block;width:240px;height:240px;object-fit:contain;margin:12px auto;background:#fff;border-radius:9px;padding:8px"></div><label>Manual setup key<input readonly value="${esc(d.secret)}"></label><form id="employeeVerify2fa"><label>6-digit verification code<input name="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></label><div class="modal-actions"><button type="button" class="btn" id="employee2faCancel">Cancel</button><button class="btn primary">Verify and enable</button></div></form></div>`;document.body.append(m);const img=$('#employeeTotpQr');if(d.qr_data_url)img.src=d.qr_data_url;else img.insertAdjacentHTML('afterend','<p class="error">QR code could not be generated. Use the manual setup key.</p>');$('#employee2faCancel').onclick=()=>m.remove();$('#employeeVerify2fa').onsubmit=async e=>{e.preventDefault();try{await api(`/users/${id}/2fa/enable`,{method:'POST',body:JSON.stringify({code:new FormData(e.target).get('code')})});m.remove();toast('Employee 2FA enabled');usersPage()}catch(err){toast(err.message)}};}
