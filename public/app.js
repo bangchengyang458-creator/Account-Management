@@ -31,7 +31,11 @@ async function syncCurrentPermissions(){
     if(status.expired){
       if(!activeUpgradeModal){
         showUpgradeModal(status);
-        if(activeUpgradeModal)activeUpgradeModal.dataset.modalReason='expired';
+      }else{
+        activeUpgradeModal.dataset.modalReason='expired';
+        activeUpgradeModal.querySelector('#closeUpgrade')?.remove();
+        const notice=activeUpgradeModal.querySelector('.section-head .muted-note');
+        if(notice)notice.textContent=status.error||'This studio login has expired. Please select an upgrade plan to renew access.';
       }
       return;
     }
@@ -437,7 +441,6 @@ async function studiosPage(selectedAccountId=null){
       <div class="section-head studio-card-head"><div><h3>${esc(s.name)}</h3><p class="muted-note">${esc(s.admin_name)} · @${esc(s.admin_username)}</p></div><label class="studio-account-inline">账号<select data-studio-account-select="${s.id}">${studioAccounts.map(a=>`<option value="${a.id}" ${selected&&String(a.id)===String(selected.id)?'selected':''}>${esc(a.display_name||a.username)} (@${esc(a.username)}) · ${a.role==='admin'?'Admin':'Editor'}</option>`).join('')||'<option value="">No active account</option>'}</select></label><span class="badge ${s.login_expires_at&&new Date(s.login_expires_at)<=new Date()?'red':'green'}">${s.login_expires_at?(new Date(s.login_expires_at)<=new Date()?'Expired':'Login active'):'No expiry'}</span></div>
       <div class="studio-stats"><span>Employees: <b>${s.employee_count}/${s.employee_limit}</b></span><span>Administrators: <b>${s.admin_count}/${s.admin_limit}</b></span><span>Login expiry: <b>${s.login_expires_at?new Date(s.login_expires_at).toLocaleString():'No expiry'}</b></span></div>
       <div class="form-grid studio-fields">
-        <label>账号<input type="text" value="${esc(selected?`${selected.display_name||selected.username} (@${selected.username})`:'No account linked')}" data-studio-account-display="${s.id}" readonly></label>
         <input type="hidden" name="name" value="${esc(s.name)}">
         <label>Plan level<select name="plan_tier"><option value="starter" ${s.plan_tier==='starter'?'selected':''}>Starter</option><option value="professional" ${s.plan_tier==='professional'?'selected':''}>Professional</option><option value="business" ${s.plan_tier==='business'?'selected':''}>Business</option></select></label>
         <label>Billing type<select name="billing_cycle"><option value="monthly" ${s.billing_cycle==='monthly'?'selected':''}>Monthly</option><option value="yearly" ${s.billing_cycle==='yearly'?'selected':''}>Yearly</option><option value="lifetime" ${s.billing_cycle==='lifetime'?'selected':''}>Lifetime</option></select></label>
@@ -494,10 +497,8 @@ async function studiosPage(selectedAccountId=null){
     const picker=form.querySelector('[data-studio-account-select]');
     const studioAccounts=accounts.filter(a=>String(a.workspace_id)===String(form.dataset.studio));
     let selected=studioAccounts.find(a=>String(a.id)===String(picker?.value))||studioAccounts[0]||null;
-    const display=form.querySelector('[data-studio-account-display]');
     const updateSelected=()=>{
       selected=studioAccounts.find(a=>String(a.id)===String(picker?.value))||null;
-      if(display)display.value=selected?`${selected.display_name||selected.username} (@${selected.username})`:'No account linked';
       bindPermissionPanel(form,selected);
     };
     picker?.addEventListener('change',updateSelected);
@@ -508,9 +509,19 @@ async function studiosPage(selectedAccountId=null){
 
 async function requestFeatureUpgrade(){try{const info=await api('/upgrade-info');showUpgradeModal(info);}catch(err){toast(err.message);}}
 function canUsePremiumFeature(feature){return me?.role==='super_admin'||!['admin','editor'].includes(me?.role)||(['professional','business'].includes(String(me?.plan_tier||''))&&me?.feature_permissions?.[feature]===true);}
-function showUpgradeModal(data={}){
+async function showUpgradeModal(data={}){
+  // Some feature-denial responses contain only an error code. Always hydrate
+  // the same complete plan catalog before opening any upgrade dialog.
+  if(!Array.isArray(data.plans)||data.plans.length<3){
+    try{
+      const catalog=await api('/upgrade-info');
+      data={...catalog,...data,plans:catalog.plans||[],telegram_contact:data.telegram_contact||catalog.telegram_contact||'',error:data.error||catalog.error};
+    }catch(loadError){
+      console.warn('Upgrade plan catalog could not be loaded:',loadError);
+    }
+  }
   if(activeUpgradeModal){activeUpgradeModal.remove();activeUpgradeModal=null;upgradeModalOpen=false;}
-  const plans=Array.isArray(data.plans)?data.plans:[];const isExpired=data.code==='STUDIO_EXPIRED'||data.expired===true;const m=document.createElement('div');m.className='modal-backdrop upgrade-backdrop';m.setAttribute('data-no-translate','true');
+  const plans=Array.isArray(data.plans)?data.plans:[];const m=document.createElement('div');m.className='modal-backdrop upgrade-backdrop';m.setAttribute('data-no-translate','true');
   const contactRaw=String(data.telegram_contact||'').trim();
   const contactHandle=contactRaw.replace(/^https?:\/\/(?:www\.)?t\.me\//i,'').replace(/^@/,'').split(/[/?#]/)[0];
   const contactHref=/^[A-Za-z0-9_]{5,32}$/.test(contactHandle)?`https://t.me/${contactHandle}`:'';
@@ -537,30 +548,17 @@ function showUpgradeModal(data={}){
   m.innerHTML=`<div class="modal upgrade-modal"><div class="section-head"><div><h2>Upgrade Your Plan</h2><p class="muted-note">${esc(data.error||'Your current plan has reached its account limit.')} ${esc(quotaText)}</p></div><button type="button" class="btn" id="closeUpgrade">×</button></div>
     <div class="billing-cycle-picker"><button type="button" data-cycle="monthly" class="active">Monthly Plan</button><button type="button" data-cycle="yearly">Yearly Plan</button><button type="button" data-cycle="lifetime">Lifetime License</button></div>
     <div class="upgrade-plan-grid"></div>
-    <div class="upgrade-contact"><b><span id="upgradeCrown" class="upgrade-selected-crown" aria-hidden="true">♛</span> Selected plan: <span id="upgradeSelection">Starter · Monthly</span></b><div class="upgrade-contact-action">${contactHref?`<a class="btn primary upgrade-contact-link" href="${contactHref}" target="_blank" rel="noopener noreferrer">Contact on Telegram</a>`:`<span class="muted-note">Please contact your platform administrator to renew this workspace.</span>`}</div>${isExpired?'<p class="upgrade-expired-notice">This studio login has expired. Please select an upgrade plan to renew access.</p>':''}</div></div>`;
+    <div class="upgrade-extras-notice"><b>Additional services are not included in any plan and are charged separately:</b><ul><li>Enterprise Branding / Name Changes</li><li>Custom Domain Configuration</li><li>Data Migration</li><li>Database Recovery</li><li>Custom UI Design</li></ul></div>
+    <div class="upgrade-contact"><b><span id="upgradeCrown" class="upgrade-selected-crown" aria-hidden="true">♛</span> Selected plan: <span id="upgradeSelection">Starter · Monthly</span></b><div class="upgrade-contact-action">${contactHref?`<a class="btn primary upgrade-contact-link" href="${contactHref}" target="_blank" rel="noopener noreferrer">Contact on Telegram</a>`:`<span class="muted-note">Please contact your platform administrator to renew this workspace.</span>`}</div></div></div>`;
+  const isExpired=data.code==='STUDIO_EXPIRED'||data.expired===true;
   document.body.append(m);upgradeModalOpen=true;activeUpgradeModal=m;m.dataset.modalReason=isExpired?'expired':'feature';
-  const closeUpgrade=()=>{if(isExpired)return;m.remove();upgradeModalOpen=false;activeUpgradeModal=null;};
-  $('#closeUpgrade').onclick=closeUpgrade;
-  if(isExpired){$('#closeUpgrade').disabled=true;$('#closeUpgrade').setAttribute('aria-label','Workspace access expired; renewal required');}
-  m.addEventListener('click',e=>{if(e.target===m&&!isExpired)closeUpgrade()});
+  const closeButton=m.querySelector('#closeUpgrade');
+  if(isExpired)closeButton?.remove();
+  const closeUpgrade=()=>{if(isExpired||m.dataset.modalReason==='expired')return;m.remove();upgradeModalOpen=false;activeUpgradeModal=null;};
+  closeButton?.addEventListener('click',closeUpgrade);
+  m.addEventListener('click',e=>{if(e.target===m)closeUpgrade()});
   m.querySelectorAll('[data-cycle]').forEach(b=>b.onclick=()=>{selectedCycle=b.dataset.cycle;render();});
   render();
-  if(!plans.length){
-    const catalogRequest=isExpired?api('/auth/access-status'):api('/upgrade-info');
-    catalogRequest.then(info=>{
-      if(activeUpgradeModal!==m||!Array.isArray(info.plans)||!info.plans.length)return;
-      plans.splice(0,plans.length,...info.plans);
-      if(info.telegram_contact&&!contactHref){
-        const raw=String(info.telegram_contact||'').trim();
-        const handle=raw.replace(/^https?:\/\/(?:www\.)?t\.me\//i,'').replace(/^@/,'').split(/[/?#]/)[0];
-        if(/^[A-Za-z0-9_]{5,32}$/.test(handle)){
-          const link=document.createElement('a');link.className='btn primary upgrade-contact-link';link.href=`https://t.me/${handle}`;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Contact on Telegram';
-          m.querySelector('.upgrade-contact-action').replaceChildren(link);
-        }
-      }
-      render();
-    }).catch(err=>console.warn('Upgrade plan catalog could not be loaded:',err));
-  }
 }
 
 function userPermissionsModal(user){
@@ -589,7 +587,7 @@ function userPermissionsModal(user){
     catch(err){toast(err.message);}
   };
 }
-async function usersPage(){const c=$('#content');const canManageUsers=['super_admin','admin'].includes(me.role)&&hasModuleAccess('users',true);const canManageEmployee2FA=me.role==='super_admin'||(me.role==='admin'&&canUsePremiumFeature('two_factor')&&hasModuleAccess('users',true));delete c.dataset.module;const [d,security]=await Promise.all([api('/users'),api('/auth/2fa/status')]);users=d.users;const pg=pageSlice(users,'users');c.innerHTML=`<div class="panel security-panel"><div class="section-head"><h3>My account security · Two-factor authentication</h3><span class="badge ${security.enabled?'green':'red'}">${security.enabled?'2FA enabled':'2FA not enabled'}</span></div><p class="muted-note">Protect this login with an authenticator app such as Google Authenticator or Microsoft Authenticator. Your authenticator secret is encrypted at rest.</p><div class="action-row"><button class="btn primary" id="setup2fa">${security.enabled?'Reconfigure 2FA':'Bind authenticator'}</button>${security.enabled?'<button class="btn danger" id="remove2fa">Disable 2FA</button>':''}<button class="btn" id="myPassword">Change my password</button></div></div><div class="section-head"><h3>User Management</h3>${canManageUsers?'<button class="btn primary" id="addUser">＋ Create user</button>':''}</div><div class="table-wrap user-management-wrap"><table class="user-management-table"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>2FA</th><th>Action</th></tr></thead><tbody>${pg.items.map(u=>`<tr><td>${esc(u.display_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${u.active?'<span class="badge green">Active</span>':'<span class="badge red">Disabled</span>'}</td><td>${u.two_factor_enabled?'<span class="badge green">Bound</span>':'<span class="badge red">Not bound</span>'}</td><td>${u.role==='super_admin'?'Protected':!canManageUsers?'View only':`<div class="action-row"><button class="btn small-btn" data-user-login="${u.id}">Login link</button><button class="btn small-btn" data-toggle="${u.id}" data-active="${u.active}">${u.active?'Disable':'Enable'}</button><button class="btn small-btn" data-password="${u.id}">Change password</button>${['admin','editor'].includes(u.role)?`<button class="btn primary small-btn" data-user-permissions="${u.id}">Permissions</button>`:''}${canManageEmployee2FA&&u.role!=='admin'&&u.role!=='super_admin'&&!u.two_factor_enabled?`<button class="btn primary small-btn" data-2fa-setup-user="${u.id}">Set up 2FA</button>`:''}${canManageEmployee2FA&&u.role!=='admin'&&u.role!=='super_admin'?`<button class="btn small-btn" data-2fa-reset="${u.id}">Reset 2FA</button><button class="btn danger small-btn" data-2fa-delete="${u.id}">Delete 2FA</button>`:''}${(me.role==='super_admin'||(me.role==='admin'&&u.role!=='admin'&&Number(u.workspace_id)===Number(me.workspace_id)))?`<button class="btn danger small-btn" data-user-delete="${u.id}">Delete account</button>`:''}</div>`}</td></tr>`).join('')}</tbody></table></div><div id="userPager">${pagerHTML(pg,'users')}</div><p class="muted-note" style="margin-top:12px">Only Super Admin can create or modify administrator accounts or change another user's password. Professional / Business administrators with the 2FA feature enabled can manage employee 2FA only within their own workspace. Passwords must be at least 12 characters.</p>`;wirePager($('#userPager'),'users',usersPage);c.querySelectorAll('[data-user-login]').forEach(b=>b.onclick=async()=>{try{const d=await api('/users/'+b.dataset.userLogin+'/login-link',{method:'POST',body:JSON.stringify({})});showUrlModal('Personal login link · '+(d.display_name||d.username),d.url)}catch(e){toast(e.message)}});$('#addUser')?.addEventListener('click',userModal);$('#setup2fa').onclick=setup2faModal;$('#myPassword').onclick=()=>passwordModal(me.id,true);$('#remove2fa')?.addEventListener('click',disableOwn2fa);c.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{try{await api('/users/'+b.dataset.toggle,{method:'PATCH',body:JSON.stringify({active:b.dataset.active!=='true'})});toast('User updated');usersPage()}catch(e){toast(e.message)}});c.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{
+async function usersPage(){const c=$('#content');const canManageUsers=['super_admin','admin'].includes(me.role)&&hasModuleAccess('users',true);delete c.dataset.module;const [d,security]=await Promise.all([api('/users'),api('/auth/2fa/status')]);users=d.users;const pg=pageSlice(users,'users');c.innerHTML=`<div class="panel security-panel"><div class="section-head"><h3>My account security · Two-factor authentication</h3><span class="badge ${security.enabled?'green':'red'}">${security.enabled?'2FA enabled':'2FA not enabled'}</span></div><p class="muted-note">Protect this login with an authenticator app such as Google Authenticator or Microsoft Authenticator. Your authenticator secret is encrypted at rest.</p><div class="action-row"><button class="btn primary" id="setup2fa">${security.enabled?'Reconfigure 2FA':'Bind authenticator'}</button>${security.enabled?'<button class="btn danger" id="remove2fa">Disable 2FA</button>':''}<button class="btn" id="myPassword">Change my password</button></div></div><div class="section-head"><h3>User Management</h3>${canManageUsers?'<button class="btn primary" id="addUser">＋ Create user</button>':''}</div><div class="table-wrap user-management-wrap"><table class="user-management-table"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>2FA</th><th>Action</th></tr></thead><tbody>${pg.items.map(u=>`<tr><td>${esc(u.display_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${u.active?'<span class="badge green">Active</span>':'<span class="badge red">Disabled</span>'}</td><td>${u.two_factor_enabled?'<span class="badge green">Bound</span>':'<span class="badge red">Not bound</span>'}</td><td>${u.role==='super_admin'?'Protected':!canManageUsers?'View only':`<div class="action-row"><button class="btn small-btn" data-user-login="${u.id}">Login link</button><button class="btn small-btn" data-toggle="${u.id}" data-active="${u.active}">${u.active?'Disable':'Enable'}</button><button class="btn small-btn" data-password="${u.id}">Change password</button>${['admin','editor'].includes(u.role)?`<button class="btn primary small-btn" data-user-permissions="${u.id}">Permissions</button>`:''}${!u.two_factor_enabled&&me.role==='super_admin'?`<button class="btn primary small-btn" data-2fa-setup-user="${u.id}">Set up 2FA</button>`:''}${me.role==='super_admin'?`<button class="btn small-btn" data-2fa-reset="${u.id}">Reset 2FA</button><button class="btn danger small-btn" data-2fa-delete="${u.id}">Delete 2FA</button>`:''}${(me.role==='super_admin'||(me.role==='admin'&&u.role!=='admin'&&Number(u.workspace_id)===Number(me.workspace_id)))?`<button class="btn danger small-btn" data-user-delete="${u.id}">Delete account</button>`:''}</div>`}</td></tr>`).join('')}</tbody></table></div><div id="userPager">${pagerHTML(pg,'users')}</div><p class="muted-note" style="margin-top:12px">Only Super Admin can create or modify administrator accounts, reset another user's 2FA, or change another user's password. Passwords must be at least 12 characters.</p>`;wirePager($('#userPager'),'users',usersPage);c.querySelectorAll('[data-user-login]').forEach(b=>b.onclick=async()=>{try{const d=await api('/users/'+b.dataset.userLogin+'/login-link',{method:'POST',body:JSON.stringify({})});showUrlModal('Personal login link · '+(d.display_name||d.username),d.url)}catch(e){toast(e.message)}});$('#addUser')?.addEventListener('click',userModal);$('#setup2fa').onclick=setup2faModal;$('#myPassword').onclick=()=>passwordModal(me.id,true);$('#remove2fa')?.addEventListener('click',disableOwn2fa);c.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{try{await api('/users/'+b.dataset.toggle,{method:'PATCH',body:JSON.stringify({active:b.dataset.active!=='true'})});toast('User updated');usersPage()}catch(e){toast(e.message)}});c.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{
   const target=users.find(u=>String(u.id)===String(b.dataset.userDelete));
   if(!target)return;
   if(!await showConfirm(`Permanently delete account ${target.username}? Existing records will be retained, but this account will no longer be able to sign in.`,'Delete account'))return;

@@ -993,4 +993,23 @@ body.login-branding-pending{background:#080b11}
 .upgrade-selected-crown{display:inline-block;color:#f4c95d;font-size:24px;line-height:1;vertical-align:middle;margin-right:7px;text-shadow:0 0 12px rgba(244,201,93,.45)}
 .upgrade-contact{display:flex;flex-direction:column;gap:8px}
 
-.upgrade-expired-notice{margin:12px 0 0!important;color:#ff5b63!important;font-size:13px;font-weight:700;line-height:1.5}
+
+/* V1.9.3-r2: additional services disclosure inside the shared upgrade modal. */
+.upgrade-extras-notice{
+  margin:14px 0;
+  padding:14px 18px;
+  border:1px solid rgba(211,170,75,.42);
+  border-radius:12px;
+  background:rgba(211,170,75,.07);
+  color:var(--text,#e8edf5);
+  font-size:13px;
+  line-height:1.55;
+}
+.upgrade-extras-notice ul{
+  margin:8px 0 0;
+  padding-left:20px;
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:4px 18px;
+  color:var(--muted,#91a0b5);
+}
