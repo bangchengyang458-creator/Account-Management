@@ -125,27 +125,47 @@ function totpUri(secret,user){return `otpauth://totp/${encodeURIComponent('Workf
 
 app.get('/api/health', async (_req,res) => { try { await pool.query('SELECT 1'); res.json({ok:true, database:'connected'}); } catch { res.status(503).json({ok:false}); } });
 app.get('/api/auth/login-info/:username',async(req,res)=>{
-  const r=await pool.query('SELECT role FROM users WHERE username=$1 AND active=TRUE',[String(req.params.username||'').trim()]);
+  const r=await pool.query(`SELECT username,role FROM users WHERE lower(username)=lower($1) AND active=TRUE ORDER BY id LIMIT 1`,[String(req.params.username||'').trim()]);
   if(!r.rowCount)return res.status(404).json({error:'Account not found.'});
   const role=r.rows[0].role;
+  res.set('Cache-Control','no-store');
   const names={super_admin:'Super Admin Account Center',admin:'Admin Account Center',hr:'HR Account Center',editor:'Editor Account Center',viewer:'Viewer Account Center'};
   res.set('Cache-Control','no-store');
   res.json({role,title:names[role]||'Workforce Account Center'});
 });
 app.post('/api/auth/login', async (req,res) => {
-  const { username, password } = req.body || {};
-  if (!username || !password) return res.status(400).json({error:'Username and password are required.'});
-  const result = await pool.query('SELECT * FROM users WHERE username=$1 AND active=TRUE', [String(username).trim()]);
-  const user = result.rows[0];
-  if (!user || !(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({error:'Invalid username or password.'});
-  if(user.role!=='super_admin'&&user.workspace_id){const expiry=await pool.query('SELECT login_expires_at FROM workspaces WHERE id=$1',[user.workspace_id]);if(expiry.rows[0]?.login_expires_at&&new Date(expiry.rows[0].login_expires_at)<=new Date())return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});}
-  if(user.totp_enabled){const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});return res.json({requires_2fa:true,challenge_token:challenge});}
-  const token = signToken(user);
-  if(req.body?.isolated===true){await audit(user.id,'login_isolated');return res.json({user:safeUser(user),session_token:token,isolated:true});}
-  res.cookie('session', token, { httpOnly:true, secure: process.env.NODE_ENV === 'production', sameSite:'strict', maxAge:12*60*60*1000 });
-  await audit(user.id,'login'); res.json({user:safeUser(user)});
+  try {
+    const { username, password } = req.body || {};
+    const loginName=String(username||'').trim();
+    if (!loginName || !password) return res.status(400).json({error:'Username and password are required.'});
+    const result = await pool.query(
+      `SELECT u.*,w.login_expires_at AS studio_login_expires_at
+       FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
+       WHERE u.active=TRUE AND (u.username=$1 OR lower(u.username)=lower($1))
+       ORDER BY CASE WHEN u.username=$1 THEN 0 ELSE 1 END,u.id LIMIT 1`,
+      [loginName]
+    );
+    const user = result.rows[0];
+    if (!user || !(await bcrypt.compare(String(password), user.password_hash))) return res.status(401).json({error:'Invalid username or password.'});
+    if(user.role!=='super_admin'&&user.studio_login_expires_at&&new Date(user.studio_login_expires_at)<=new Date())
+      return res.status(403).json({error:'This studio login has expired. Contact the platform administrator to renew access.',code:'STUDIO_EXPIRED'});
+    if(user.totp_enabled){
+      const challenge=jwt.sign({id:user.id,username:user.username,role:user.role,purpose:'totp_login',isolated:req.body?.isolated===true},JWT_SECRET,{expiresIn:'5m'});
+      return res.json({requires_2fa:true,challenge_token:challenge});
+    }
+    const token = signToken(user);
+    // Audit failure must never prevent a valid user from signing in.
+    try { await audit(user.id,req.body?.isolated===true?'login_isolated':'login'); }
+    catch(auditError) { console.error('Login audit write failed:',auditError); }
+    if(req.body?.isolated===true) return res.json({user:safeUser(user),session_token:token,isolated:true});
+    res.cookie('session', token, { httpOnly:true, secure: process.env.NODE_ENV === 'production', sameSite:'strict', maxAge:12*60*60*1000 });
+    return res.json({user:safeUser(user)});
+  } catch(error) {
+    console.error('Authentication login failed:',error);
+    return res.status(500).json({error:'Login service error. Check the Railway server logs for the authentication error.'});
+  }
 });
-app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);if(payload.isolated===true){await audit(u.id,'login_2fa_isolated');return res.json({user:safeUser(u),session_token:token,isolated:true});}res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});await audit(u.id,'login_2fa');res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});
+app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);if(payload.isolated===true){try{await audit(u.id,'login_2fa_isolated')}catch(auditError){console.error('2FA login audit write failed:',auditError)}return res.json({user:safeUser(u),session_token:token,isolated:true});}res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});try{await audit(u.id,'login_2fa')}catch(auditError){console.error('2FA login audit write failed:',auditError)}return res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});
 app.post('/api/auth/logout', (req,res) => { if(req.body?.isolated===true)return res.json({ok:true,isolated:true});res.clearCookie('session');res.json({ok:true}); });
 app.get('/api/auth/me', auth, async (req,res) => { const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[req.user.id]); if(!r.rowCount) return res.status(401).json({error:'Account disabled.'}); res.json({user:{...safeUser(r.rows[0]),workspace_modules:req.user.workspace_modules,plan_tier:req.user.plan_tier,billing_cycle:req.user.billing_cycle,login_expires_at:req.user.login_expires_at,telegram_contact:req.user.telegram_contact}}); });
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{const r=await pool.query('SELECT totp_enabled FROM users WHERE id=$1',[req.user.id]);res.json({enabled:!!r.rows[0]?.totp_enabled});});
@@ -192,15 +212,19 @@ app.patch('/api/plans',auth,async(req,res)=>{
 });
 app.get('/api/studios',auth,async(req,res)=>{
   if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can manage studios.'});
-  const [w,p]=await Promise.all([
+  const [w,p,a]=await Promise.all([
     pool.query(`SELECT w.*,u.username AS admin_username,u.display_name AS admin_name,
       p.employee_limit,p.admin_limit,p.monthly_price,p.yearly_price,p.lifetime_price,
       (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role IN ('hr','editor','viewer')) AS employee_count,
       (SELECT COUNT(*)::int FROM users x WHERE x.workspace_id=w.id AND x.role='admin') AS admin_count
       FROM workspaces w JOIN users u ON u.id=w.owner_user_id JOIN plan_catalog p ON p.plan_key=w.plan_tier ORDER BY w.created_at DESC`),
-    pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END")
+    pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END"),
+    pool.query(`SELECT u.id,u.username,u.display_name,u.role,u.workspace_id,w.name AS studio_name
+      FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id
+      WHERE u.role IN ('admin','editor') AND u.active=TRUE
+      ORDER BY CASE u.role WHEN 'admin' THEN 1 ELSE 2 END,u.display_name,u.username`)
   ]);
-  res.json({studios:w.rows,plans:p.rows,modules:PERMISSION_MODULES});
+  res.json({studios:w.rows,plans:p.rows,modules:PERMISSION_MODULES,accounts:a.rows});
 });
 app.patch('/api/studios/:id',auth,async(req,res)=>{
   if(req.user.role!=='super_admin')return res.status(403).json({error:'Only Super Admin can update studio settings.'});
@@ -282,7 +306,8 @@ app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (r
 app.get('/api/users', auth, requireModule('users',false), async (req,res)=>{
   const where=req.user.role==='super_admin'?'':' WHERE workspace_id=$1';
   const args=req.user.role==='super_admin'?[]:[req.user.workspace_id];
-  const r=await pool.query(`SELECT id,username,display_name,role,active,totp_enabled AS two_factor_enabled,created_at,workspace_id,module_permissions FROM users${where} ORDER BY created_at DESC`,args);
+  const r=await pool.query(`SELECT u.id,u.username,u.display_name,u.role,u.active,u.totp_enabled AS two_factor_enabled,u.created_at,u.workspace_id,u.module_permissions,w.enabled_modules AS workspace_modules
+    FROM users u LEFT JOIN workspaces w ON w.id=u.workspace_id${where?' WHERE u.workspace_id=$1':''} ORDER BY u.created_at DESC`,args);
   res.json({users:r.rows});
 });
 app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,res)=>{
@@ -293,8 +318,8 @@ app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,
   if(req.user.role!=='super_admin'&&Number(target.workspace_id)!==Number(req.user.workspace_id))return res.status(403).json({error:'You cannot generate a login link outside your studio.'});
   if(target.role==='super_admin'||(req.user.role!=='super_admin'&&target.role==='admin'))return res.status(403).json({error:'You cannot generate a login link for this administrator account.'});
   if(!target.active)return res.status(400).json({error:'This account is disabled. Enable it before generating a login link.'});
-  const baseUrl=String(process.env.APP_BASE_URL||`${req.protocol}://${req.get('host')}`).replace(/\/+$/,'');
-  const url=`${baseUrl}/user-login/${encodeURIComponent(target.username)}`;
+  const baseUrl=`${req.protocol}://${req.get('host')}`.replace(/\/+$/,'');
+  const url=`${baseUrl}/user-login/${encodeURIComponent(String(target.username).trim())}`;
   await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});
   res.json({url,username:target.username});
 });

@@ -745,3 +745,47 @@ body.login-branding-pending{background:#080b11}
 .team-directory-actions{display:flex;align-items:end;min-height:40px}
 @media(max-width:900px){.permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 @media(max-width:560px){.permission-grid{grid-template-columns:1fr!important}.team-directory-picker{grid-template-columns:1fr}}
+
+/* V1.8.2: align the studio module selector into a stable four-column grid. */
+.studio-module-permissions .permission-grid{
+  display:grid!important;
+  grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  grid-auto-flow:row!important;
+  align-items:start!important;
+  justify-items:stretch!important;
+  gap:12px 22px!important;
+}
+.studio-module-permissions .permission-grid label{
+  display:flex!important;
+  flex-direction:row!important;
+  justify-content:flex-start!important;
+  align-items:center!important;
+  gap:10px!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:42px!important;
+  margin:0!important;
+  padding:7px 10px!important;
+  text-align:left!important;
+  white-space:normal!important;
+  line-height:1.35!important;
+  border:1px solid var(--line)!important;
+  border-radius:8px!important;
+  background:rgba(10,16,26,.35)!important;
+  box-sizing:border-box!important;
+}
+.studio-module-permissions .permission-grid label input{
+  flex:0 0 16px!important;
+  width:16px!important;
+  height:16px!important;
+  margin:0!important;
+}
+.studio-module-permissions .permission-grid label span{flex:1;min-width:0;text-align:left!important}
+.studio-module-permissions .permission-grid label{overflow-wrap:anywhere}
+.studio-account-filter{margin:16px 0;padding:16px}
+.studio-account-filter label{display:flex;flex-direction:column;gap:7px;max-width:620px}
+.studio-account-filter select{width:100%}
+.permission-editor-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.permission-modal{width:min(900px,96vw)}
+@media(max-width:1000px){.studio-module-permissions .permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media(max-width:560px){.studio-module-permissions .permission-grid,.permission-editor-list{grid-template-columns:1fr!important}}
