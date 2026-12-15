@@ -95,7 +95,9 @@ function auth(req,res,next) {
         console.error('Workspace metadata lookup failed; retaining authenticated session:',metadataError);
       }
     }
-    if(row.role!=='super_admin'&&workspace?.login_expires_at&&new Date(workspace.login_expires_at)<=new Date()){
+    const studioExpired=row.role!=='super_admin'&&!!workspace?.login_expires_at&&new Date(workspace.login_expires_at)<=new Date();
+    const isAccessStatusRequest=String(req.originalUrl||'').split('?')[0]==='/api/auth/access-status';
+    if(studioExpired&&!isAccessStatusRequest){
       const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
       return res.status(403).json({
         error:'This studio login has expired. Choose an upgrade plan to renew access.',
@@ -148,7 +150,7 @@ async function workspaceQuota(workspaceId,role){
 }
 async function audit(userId, action, module=null, recordId=null, details={}) { await pool.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)', [userId,action,module,recordId,details]); }
 const planHasPremiumFeatures = user => ['professional','business'].includes(String(user?.plan_tier||'').toLowerCase());
-const featurePermission = (user,feature) => user?.role==='super_admin' || (planHasPremiumFeatures(user) && user?.module_permissions?._features?.[feature]===true);
+const featurePermission = (user,feature) => user?.role==='super_admin' || !['admin','editor'].includes(user?.role) || (planHasPremiumFeatures(user) && user?.module_permissions?._features?.[feature]===true);
 const premiumFeatureDenied = async (req,res,feature) => {
   if(featurePermission(req.user,feature))return false;
   const plans=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
@@ -236,6 +238,19 @@ app.post('/api/auth/login', async (req,res) => {
 app.post('/api/auth/2fa/login',async(req,res)=>{try{const payload=jwt.verify(String(req.body?.challenge_token||''),JWT_SECRET);if(payload.purpose!=='totp_login')throw new Error('Invalid challenge');const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[payload.id]);const u=r.rows[0];if(!u||!u.totp_enabled||!u.totp_secret||!verifyTotp(decryptValue(u.totp_secret),req.body?.code))return res.status(401).json({error:'Invalid authenticator code.'});const token=signToken(u);if(payload.isolated===true){try{await audit(u.id,'login_2fa_isolated')}catch(auditError){console.error('2FA login audit write failed:',auditError)}return res.json({user:safeUser(u),session_token:token,isolated:true});}res.cookie('session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:12*60*60*1000});try{await audit(u.id,'login_2fa')}catch(auditError){console.error('2FA login audit write failed:',auditError)}return res.json({user:safeUser(u)});}catch{return res.status(401).json({error:'Authenticator challenge expired or invalid.'});}});
 app.post('/api/auth/logout', (req,res) => { if(req.body?.isolated===true)return res.json({ok:true,isolated:true});res.clearCookie('session');res.json({ok:true}); });
 app.get('/api/auth/me', auth, async (req,res) => { const r=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE',[req.user.id]); if(!r.rowCount) return res.status(401).json({error:'Account disabled.'}); res.json({user:{...safeUser(r.rows[0]),workspace_modules:req.user.workspace_modules,plan_tier:req.user.plan_tier,billing_cycle:req.user.billing_cycle,login_expires_at:req.user.login_expires_at,telegram_contact:req.user.telegram_contact}}); });
+app.get('/api/auth/access-status',auth,async(req,res)=>{
+  const fresh=await pool.query('SELECT * FROM users WHERE id=$1 AND active=TRUE LIMIT 1',[req.user.id]);
+  if(!fresh.rowCount)return res.status(401).json({error:'Account disabled.'});
+  const user={...safeUser(fresh.rows[0]),workspace_modules:req.user.workspace_modules,plan_tier:req.user.plan_tier,billing_cycle:req.user.billing_cycle,login_expires_at:req.user.login_expires_at,telegram_contact:req.user.telegram_contact};
+  const expired=req.user.role!=='super_admin'&&!!req.user.login_expires_at&&new Date(req.user.login_expires_at)<=new Date();
+  let plans=[];
+  if(expired){
+    const p=await pool.query("SELECT plan_key,plan_name,monthly_price,yearly_price,lifetime_price,employee_limit,admin_limit FROM plan_catalog ORDER BY CASE plan_key WHEN 'starter' THEN 1 WHEN 'professional' THEN 2 ELSE 3 END");
+    plans=p.rows;
+  }
+  res.set('Cache-Control','no-store');
+  res.json({user,expired,plans,telegram_contact:req.user.telegram_contact||'',error:expired?'This studio login has expired. Choose an upgrade plan to renew access.':null,code:expired?'STUDIO_EXPIRED':null,quota:expired?{used:0,limit:0,kind:'account',plan_tier:req.user.plan_tier}:null});
+});
 app.get('/api/auth/2fa/status',auth,async(req,res)=>{const r=await pool.query('SELECT totp_enabled FROM users WHERE id=$1',[req.user.id]);res.json({enabled:!!r.rows[0]?.totp_enabled});});
 app.post('/api/auth/2fa/setup',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT username FROM users WHERE id=$1',[req.user.id]);if(!r.rowCount)return res.status(404).json({error:'User not found.'});const secret=newTotpSecret(),otpauth_url=totpUri(secret,r.rows[0]);await pool.query('UPDATE users SET totp_pending_secret=$1 WHERE id=$2',[encryptValue(secret),req.user.id]);const qr_data_url=await QRCode.toDataURL(otpauth_url,{errorCorrectionLevel:'M',width:260,margin:2});res.json({secret,otpauth_url,qr_data_url});});
 app.post('/api/auth/2fa/enable',auth,async(req,res)=>{if(await premiumFeatureDenied(req,res,'two_factor'))return;const r=await pool.query('SELECT totp_pending_secret FROM users WHERE id=$1',[req.user.id]);const secret=r.rows[0]?.totp_pending_secret?decryptValue(r.rows[0].totp_pending_secret):'';if(!secret||!verifyTotp(secret,req.body?.code))return res.status(400).json({error:'Authenticator code is invalid. Check your device time and try again.'});await pool.query('UPDATE users SET totp_secret=totp_pending_secret,totp_pending_secret=NULL,totp_enabled=TRUE,updated_at=NOW() WHERE id=$1',[req.user.id]);await audit(req.user.id,'2fa_enabled');res.json({ok:true});});
