@@ -902,3 +902,44 @@ body.login-branding-pending{background:#080b11}
 .account-permission-panel{margin-top:10px}
 @media(max-width:900px){.studio-card-head{grid-template-columns:1fr!important}.studio-card-head>span.badge{justify-self:start}}
 @media(max-width:700px){#content .table-wrap,#content .audit-log-wrap,#content .payroll-table,#content .issued-share-wrap,#content .user-management-wrap,#content .share-record-wrap{max-height:65vh!important}}
+
+/* V1.8.5: keep table column headers and selection controls fixed while list rows scroll. */
+#content .table-wrap,
+#content .audit-log-wrap,
+#content .payroll-table,
+#content .issued-share-wrap,
+#content .user-management-wrap,
+#content .share-record-wrap{
+  position:relative!important;
+  isolation:isolate;
+}
+#content .table-wrap thead th,
+#content .audit-log-wrap thead th,
+#content .payroll-table thead th,
+#content .issued-share-wrap thead th,
+#content .user-management-wrap thead th,
+#content .share-record-wrap thead th{
+  position:sticky!important;
+  top:0!important;
+  z-index:20!important;
+  background:#1d293a!important;
+  background-clip:padding-box;
+  box-shadow:0 1px 0 rgba(201,170,96,.22);
+}
+#content .table-wrap thead,
+#content .audit-log-wrap thead,
+#content .payroll-table thead,
+#content .issued-share-wrap thead,
+#content .user-management-wrap thead,
+#content .share-record-wrap thead{
+  position:relative;
+  z-index:21;
+}
+#content .table-wrap thead th:first-child,
+#content .audit-log-wrap thead th:first-child,
+#content .payroll-table thead th:first-child,
+#content .issued-share-wrap thead th:first-child,
+#content .user-management-wrap thead th:first-child,
+#content .share-record-wrap thead th:first-child{
+  z-index:23!important;
+}

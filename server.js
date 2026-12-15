@@ -315,21 +315,29 @@ app.post('/api/users', auth, requireAdmin, requireModule('users',true), async (r
     return res.status(400).json({error:'Select at least one module permission for this studio administrator.'});
   if(req.user.role==='admin'&&['admin','editor','viewer'].includes(role)&&!Object.keys(permissions).length)
     return res.status(400).json({error:'Select at least one module permission for this account.'});
+  const client=await pool.connect();
   try {
+    await client.query('BEGIN');
     const hash=await bcrypt.hash(password,12);
-    const r=await pool.query(`INSERT INTO users(username,display_name,password_hash,role,workspace_id,module_permissions)
+    const r=await client.query(`INSERT INTO users(username,display_name,password_hash,role,workspace_id,module_permissions)
       VALUES($1,$2,$3,$4,$5,$6::jsonb) RETURNING id,username,display_name,role,active,workspace_id,module_permissions`,
       [String(username).trim(),String(display_name).trim(),hash,role,workspaceId,JSON.stringify(permissions)]);
     if(role==='admin'&&req.user.role==='super_admin'){
       const selected=Object.keys(permissions);
-      const ws=await pool.query(`INSERT INTO workspaces(owner_user_id,name,enabled_modules) VALUES($1,$2,$3::jsonb) RETURNING id`,
+      const ws=await client.query(`INSERT INTO workspaces(owner_user_id,name,enabled_modules) VALUES($1,$2,$3::jsonb) RETURNING id`,
         [r.rows[0].id,`${String(display_name).trim()} Studio`,JSON.stringify(selected)]);
       workspaceId=ws.rows[0].id;
-      await pool.query('UPDATE users SET workspace_id=$1 WHERE id=$2',[workspaceId,r.rows[0].id]);
+      await client.query('UPDATE users SET workspace_id=$1 WHERE id=$2',[workspaceId,r.rows[0].id]);
     }
-    await audit(req.user.id,'user_created',null,null,{username,role,workspace_id:workspaceId});
+    await client.query('INSERT INTO audit_logs(user_id,action,module,record_id,details) VALUES($1,$2,$3,$4,$5)',
+      [req.user.id,'user_created',null,null,{username,role,workspace_id:workspaceId}]);
+    await client.query('COMMIT');
     res.status(201).json({user:{...r.rows[0],workspace_id:workspaceId}});
-  } catch(e) { if(e.code==='23505') return res.status(409).json({error:'Username already exists.'}); throw e; }
+  } catch(e) {
+    await client.query('ROLLBACK').catch(()=>{});
+    if(e.code==='23505') return res.status(409).json({error:'Username already exists.'});
+    throw e;
+  } finally { client.release(); }
 });
 app.get('/api/users', auth, requireModule('users',false), async (req,res)=>{
   const where=req.user.role==='super_admin'?'':' WHERE workspace_id=$1';
