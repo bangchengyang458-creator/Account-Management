@@ -257,8 +257,9 @@ async function canManageEmployeeTwoFactor(req,target){
   if(!target)return false;
   if(req.user.role==='super_admin')return true;
   return req.user.role==='admin'
+    && Number(target.id)!==Number(req.user.id)
     && Number(req.user.workspace_id)===Number(target.workspace_id)
-    && !['admin','super_admin'].includes(String(target.role||''))
+    && String(target.role||'')!=='super_admin'
     && modulePermission(req.user,'users',true)
     && featurePermission(req.user,'two_factor');
 }
@@ -469,11 +470,11 @@ app.delete('/api/users/:id',auth,requireAdmin,requireModule('users',true),async(
   if(!targetResult.rowCount)return res.status(404).json({error:'Account not found.'});
   const target=targetResult.rows[0];
   if(target.role==='super_admin')return res.status(403).json({error:'Super Admin accounts are protected.'});
-  if(req.user.role!=='super_admin'&&(target.role==='admin'||Number(target.workspace_id)!==Number(req.user.workspace_id)))
-    return res.status(403).json({error:'You can only delete employee accounts in your own workspace.'});
-  if(target.role==='admin'){
-    const members=await pool.query('SELECT COUNT(*)::int AS count FROM users WHERE workspace_id=$1 AND id<>$2',[target.workspace_id,id]);
-    if(Number(members.rows[0]?.count||0)>0)return res.status(409).json({error:'This administrator still has employee accounts. Reassign or delete those accounts before deleting the studio administrator.'});
+  if(req.user.role!=='super_admin'){
+    if(Number(target.id)===Number(req.user.id))
+      return res.status(403).json({error:'You cannot delete your own administrator account.'});
+    if(Number(target.workspace_id)!==Number(req.user.workspace_id))
+      return res.status(403).json({error:'You can only delete accounts in your own workspace.'});
   }
   const client=await pool.connect();
   try{
