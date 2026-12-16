@@ -387,13 +387,6 @@ body.light-theme #content .audit-log-wrap .audit-log-table th:first-child{backgr
 #content .user-management-wrap .user-management-table td:nth-child(2){width:230px!important;min-width:230px!important}
 #content .user-management-wrap .user-management-table th:nth-child(3),
 #content .user-management-wrap .user-management-table td:nth-child(3){width:210px!important;min-width:210px!important}
-#content .user-management-wrap .user-management-table th:nth-child(6),
-#content .user-management-wrap .user-management-table td:nth-child(6){
-  width:185px!important;min-width:185px!important;max-width:185px!important;
-  white-space:nowrap!important;word-break:keep-all!important;overflow-wrap:normal!important;
-  padding-left:10px!important;padding-right:10px!important;
-  font-variant-numeric:tabular-nums;
-}
 #content .user-management-wrap .user-management-table th:last-child,
 #content .user-management-wrap .user-management-table td:last-child{width:520px!important;min-width:520px!important}
 #content[data-module="work_numbers"] .table-wrap table{
