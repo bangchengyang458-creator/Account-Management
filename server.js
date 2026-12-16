@@ -451,7 +451,7 @@ app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,
   if(!r.rowCount)return res.status(404).json({error:'User not found.'});
   const target=r.rows[0];
   if(req.user.role!=='super_admin'&&Number(target.workspace_id)!==Number(req.user.workspace_id))return res.status(403).json({error:'You cannot generate a login link outside your studio.'});
-  if(target.role==='super_admin'||(req.user.role!=='super_admin'&&target.role==='admin'))return res.status(403).json({error:'You cannot generate a login link for this administrator account.'});
+  if(target.role==='super_admin')return res.status(403).json({error:'You cannot generate a login link for a Super Admin account.'});
   if(!target.active)return res.status(400).json({error:'This account is disabled. Enable it before generating a login link.'});
   // Each account receives its own readable URL. The unique username resolves to
   // exactly one account; sign-in still requires that account's password and 2FA.
