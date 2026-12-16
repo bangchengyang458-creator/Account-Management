@@ -595,7 +595,11 @@ body.login-branding-pending{background:#080b11}
 #content .user-management-wrap .user-management-table th:nth-child(5),
 #content .user-management-wrap .user-management-table td:nth-child(5){width:200px!important;min-width:200px!important;white-space:nowrap!important}
 #content .user-management-wrap .user-management-table th:nth-child(6),
-#content .user-management-wrap .user-management-table td:nth-child(6){width:910px!important;min-width:910px!important}
+#content .user-management-wrap .user-management-table td:nth-child(6){
+  width:185px!important;min-width:185px!important;max-width:185px!important;
+  white-space:nowrap!important;word-break:keep-all!important;overflow-wrap:normal!important;
+  font-variant-numeric:tabular-nums;
+}
 #content .user-management-wrap .user-management-table td:last-child .action-row{
   display:flex!important;flex-wrap:wrap!important;align-items:center;gap:8px;
 }
@@ -648,7 +652,11 @@ body.login-branding-pending{background:#080b11}
 #content .user-management-wrap .user-management-table th:nth-child(5),
 #content .user-management-wrap .user-management-table td:nth-child(5){width:130px!important;min-width:130px!important}
 #content .user-management-wrap .user-management-table th:nth-child(6),
-#content .user-management-wrap .user-management-table td:nth-child(6){width:750px!important;min-width:750px!important}
+#content .user-management-wrap .user-management-table td:nth-child(6){
+  width:185px!important;min-width:185px!important;max-width:185px!important;
+  white-space:nowrap!important;word-break:keep-all!important;overflow-wrap:normal!important;
+  font-variant-numeric:tabular-nums;
+}
 #content .user-management-wrap .user-management-table td:last-child .action-row{display:flex!important;flex-wrap:nowrap!important;gap:7px!important}
 #content .user-management-wrap .user-management-table td:last-child .btn{flex:0 0 auto;white-space:nowrap}
 
