@@ -63,7 +63,7 @@ async function start(){
   if(!window.__hramObserver){window.__hramObserver=new MutationObserver(()=>{if(language==='zh'||language==='my')translateTree()});window.__hramObserver.observe(document.body,{childList:true,subtree:true,characterData:true});}
   let stage='session validation';
   try{
-    const d=await api('/auth/me');me=d.user;
+    const d=await api('/auth/me');me=d.user;sessionStorage.setItem('hram-login-role',me.role);sessionStorage.setItem('hram-login-username',me.username||'');
     if(me.role==='super_admin'||hasModuleAccess('chatting')){
       stage='optional team navigation sync';
       try{
@@ -654,13 +654,15 @@ function formatEmploymentDate(value){if(!value)return '—';const s=String(value
 async function auditPage(){const c=$('#content');delete c.dataset.module;const d=await api('/audit');const pg=pageSlice(d.logs,'audit');c.innerHTML=`<div class="section-head"><h3>Audit Logs</h3></div><div class="table-wrap audit-log-wrap"><table class="audit-log-table"><thead><tr><th class="audit-time">Time</th><th>User</th><th>Action</th><th>Module</th><th>Record ID</th><th>Details</th></tr></thead><tbody>${pg.items.map(x=>`<tr><td class="audit-time">${formatAuditTimestamp(x.created_at)}</td><td>${esc(x.display_name||x.username||'System')}</td><td>${esc(x.action)}</td><td>${esc(x.module||'—')}</td><td>${esc(x.record_id||'—')}</td><td>${esc(JSON.stringify(x.details))}</td></tr>`).join('')}</tbody></table></div><div id="auditPager">${pagerHTML(pg,'audit')}</div>`;wirePager($('#auditPager'),'audit',auditPage)}
 
 $('#platformPicker').onchange=e=>{selectedPlatform=e.target.value||'';if(['hr','finding','chatting'].includes(current))drawRows(current)};$('#langToggle').onclick=()=>{language=language==='en'?'zh':language==='zh'?'my':'en';localStorage.setItem('hram-language',language);applyPrefs();nav();$('#pageTitle').textContent=language==='zh'?(zhMap[modules.find(x=>x[0]===current)?.[1]]||modules.find(x=>x[0]===current)?.[1]):language==='my'?(myMap[modules.find(x=>x[0]===current)?.[1]]||modules.find(x=>x[0]===current)?.[1]):(modules.find(x=>x[0]===current)?.[1]||current);render().then(()=>translateTree());};$('#themeToggle').onclick=()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('hram-theme',theme);applyPrefs()};
-let loginUserFromLink=new URLSearchParams(window.location.search).get('login_user');
+const loginPathMatch=window.location.pathname.match(/^\/(super-admin|admin|editor|hr|viewer|employee|user)-login\/([^/]+)\/?$/i);
+let loginUserFromLink=new URLSearchParams(window.location.search).get('login_user')||(loginPathMatch?decodeURIComponent(loginPathMatch[2]):'');
 const loginTokenFromLink=new URLSearchParams(window.location.search).get('login_token');
-const loginKindFromLink=new URLSearchParams(window.location.search).get('login_kind')||'';
+const pathLoginKind=loginPathMatch?({ 'super-admin':'super_admin',admin:'admin',editor:'editor',hr:'hr',viewer:'viewer',employee:'employee',user:'' }[loginPathMatch[1].toLowerCase()]||''):'';
+const loginKindFromLink=new URLSearchParams(window.location.search).get('login_kind')||pathLoginKind;
 const isolatedLoginMode=!!loginUserFromLink||!!loginTokenFromLink||sessionStorage.getItem('hram-isolated-tab')==='1';
 const loginUserInput=$('#loginUser'),loginPassInput=$('#loginPass');
-if(loginUserInput&&!loginUserFromLink&&!loginTokenFromLink)loginUserInput.value='';
-if(loginPassInput)loginPassInput.value='';
+if(loginUserInput){loginUserInput.value=loginUserFromLink||'';loginUserInput.name=`${loginKindFromLink||'workspace'}_account_username`;loginUserInput.autocomplete='off';}
+if(loginPassInput){loginPassInput.value='';loginPassInput.name=`${loginKindFromLink||'workspace'}_account_password`;loginPassInput.autocomplete='new-password';}
 [loginUserInput,loginPassInput].filter(Boolean).forEach(input=>{input.readOnly=true;input.addEventListener('focus',()=>{input.readOnly=false;},{once:true});});
 let loginLinkResolved=!loginTokenFromLink;
 let loginLinkError='';
@@ -719,4 +721,4 @@ $('#loginForm').onsubmit=async e=>{
     }
     await start();
   }catch(err){$('#loginError').textContent=err.message;}
-};$('#logout').onclick=async()=>{const isolated=!!sessionStorage.getItem('hram-isolated-session');await api('/auth/logout',{method:'POST',body:JSON.stringify({isolated})});if(isolated)sessionStorage.removeItem('hram-isolated-session');$('#loginUser').value='';$('#loginPass').value='';sessionStorage.removeItem('hram-login-role');location.reload()};start();
+};$('#logout').onclick=async()=>{const isolated=!!sessionStorage.getItem('hram-isolated-session');const role=me?.role||sessionStorage.getItem('hram-login-role')||'super_admin';const username=me?.username||sessionStorage.getItem('hram-login-username')||'';await api('/auth/logout',{method:'POST',body:JSON.stringify({isolated})});if(isolated)sessionStorage.removeItem('hram-isolated-session');$('#loginUser').value='';$('#loginPass').value='';sessionStorage.setItem('hram-login-role',role);sessionStorage.setItem('hram-login-username',username);const route=({'super_admin':'super-admin','admin':'admin','editor':'editor','hr':'hr','viewer':'viewer'}[role]||'employee')+'-login';location.assign(username?`/${route}/${encodeURIComponent(username)}`:'/');};start();

@@ -205,10 +205,9 @@ app.post('/api/auth/login', async (req,res) => {
     if(!user||!(await bcrypt.compare(String(password),user.password_hash)))
       return res.status(401).json({error:'Invalid username or password.'});
     const requestedKind=String(req.body?.account_kind||'').toLowerCase();
-    if(requestedKind==='admin'&&user.role!=='admin')
-      return res.status(403).json({error:'This is not an administrator login link.'});
-    if(requestedKind==='employee'&&!['hr','editor','viewer'].includes(user.role))
-      return res.status(403).json({error:'This is not an employee login link.'});
+    const allowedLoginRoles={super_admin:['super_admin'],admin:['admin'],editor:['editor'],hr:['hr'],viewer:['viewer'],employee:['hr','editor','viewer']};
+    if(requestedKind&&allowedLoginRoles[requestedKind]&&!allowedLoginRoles[requestedKind].includes(user.role))
+      return res.status(403).json({error:'This login link is for a different account role.'});
     let studioLoginExpiresAt=null;
     if(user.workspace_id){
       try{
@@ -456,7 +455,7 @@ app.post('/api/users/:id/login-link',auth,requireModule('users',true),async(req,
   // Each account receives its own readable URL. The unique username resolves to
   // exactly one account; sign-in still requires that account's password and 2FA.
   const baseUrl=`https://${req.get('host')}`.replace(/\/+$/,'');
-  const linkType=target.role==='admin'?'admin-login':'employee-login';
+  const linkType=({admin:'admin-login',editor:'editor-login',hr:'hr-login',viewer:'viewer-login'})[target.role]||'employee-login';
   const url=`${baseUrl}/${linkType}/${encodeURIComponent(String(target.username).trim())}`;
   try{await audit(req.user.id,'user_login_link_generated',null,null,{target_user_id:target.id});}
   catch(auditError){console.error('Login link audit write failed:',auditError);}
@@ -665,18 +664,17 @@ app.get('/api/assignments',auth,async(req,res)=>{const r=await pool.query('SELEC
 app.get('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccessModule(req.user,req.params.module,false))return res.status(403).json({error:'No module permission.'});const r=await pool.query('SELECT c.*,u.display_name FROM comments c LEFT JOIN users u ON u.id=c.user_id WHERE c.module=$1 AND c.record_id=$2 ORDER BY c.created_at',[req.params.module,req.params.id]);res.json({comments:r.rows});});
 app.post('/api/records/:module/:id/comments',auth,async(req,res)=>{if(!canAccessModule(req.user,req.params.module,true))return res.status(403).json({error:'No edit permission.'});const body=String(req.body?.body||'').trim();if(!body||body.length>3000)return res.status(400).json({error:'Comment must be between 1 and 3000 characters.'});const check=await pool.query('SELECT id,owner_user_id FROM records WHERE id=$1 AND module=$2',[req.params.id,req.params.module]);if(!check.rowCount)return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&req.user.role==='hr'&&Number(check.rows[0].owner_user_id)!==Number(req.user.id))return res.status(404).json({error:'Record not found.'});if(req.params.module==='hr'&&!['super_admin','admin','hr'].includes(req.user.role))return res.status(403).json({error:'No access.'});const r=await pool.query('INSERT INTO comments(module,record_id,user_id,body) VALUES($1,$2,$3,$4) RETURNING *',[req.params.module,req.params.id,req.user.id,body]);res.status(201).json({comment:r.rows[0]});});
 app.get('/api/audit',auth,requireModule('audit',false),async(req,res)=>{const r=req.user.role==='super_admin'?await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.created_at DESC'):await pool.query('SELECT a.*,u.username,u.display_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE u.workspace_id=$1 ORDER BY a.created_at DESC',[req.user.workspace_id]);res.json({logs:r.rows});});
-app.get('/admin-login/:username',(req,res)=>{
-  res.set('Cache-Control','no-store');
-  res.redirect('/?login_user='+encodeURIComponent(req.params.username)+'&login_kind=admin');
-});
-app.get('/employee-login/:username',(req,res)=>{
-  res.set('Cache-Control','no-store');
-  res.redirect('/?login_user='+encodeURIComponent(req.params.username)+'&login_kind=employee');
-});
-app.get('/user-login/:username',(req,res)=>{
-  res.set('Cache-Control','no-store');
-  res.redirect('/?login_user='+encodeURIComponent(req.params.username));
-});
+// Keep each account's role-specific login URL in the address bar. After sign-out,
+// reloading this same URL returns the same role-branded login page instead of the
+// shared Super Admin landing page.
+const sendRoleLoginPage=(req,res)=>{res.set('Cache-Control','no-store');res.sendFile(path.join(__dirname,'public','index.html'));};
+app.get('/super-admin-login/:username',sendRoleLoginPage);
+app.get('/admin-login/:username',sendRoleLoginPage);
+app.get('/editor-login/:username',sendRoleLoginPage);
+app.get('/hr-login/:username',sendRoleLoginPage);
+app.get('/viewer-login/:username',sendRoleLoginPage);
+app.get('/employee-login/:username',sendRoleLoginPage);
+app.get('/user-login/:username',sendRoleLoginPage);
 app.get('/account-login/:token',(req,res)=>{
   res.set('Cache-Control','no-store');
   res.redirect('/?login_token='+encodeURIComponent(req.params.token));
